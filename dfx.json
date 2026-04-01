@@ -1,0 +1,30 @@
+{
+  "canisters": {
+    "bobounty_backend": {
+      "candid": "src/bobounty_backend/bobounty_backend.did",
+      "declarations": {
+        "node_compatibility": true
+      },
+      "package": "bobounty_backend",
+      "type": "rust"
+    },
+    "bobounty_frontend": {
+      "dependencies": [
+        "bobounty_backend"
+      ],
+      "source": [
+        "src/bobounty_frontend/dist"
+      ],
+      "type": "assets",
+      "workspace": "bobounty_frontend"
+    }
+  },
+  "defaults": {
+    "build": {
+      "args": "",
+      "packtool": ""
+    }
+  },
+  "output_env_file": ".env",
+  "version": 1
+}

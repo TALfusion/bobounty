@@ -1,0 +1,5 @@
+[workspace]
+members = [
+    "src/bobounty_backend"
+]
+resolver = "2"
