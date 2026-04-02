@@ -1,69 +1,78 @@
-import { writable, get } from 'svelte/store';
-import { httpAgent, principal as principalStore } from './auth.js';
-import { createLedgerActor } from './ledger.js';
+import { writable, derived, get } from 'svelte/store';
+import { httpAgent, actor as actorStore } from './auth.js';
+import { createLedgerActorForToken } from './ledger.js';
 import { Principal } from '@icp-sdk/core/principal';
+import { TOKENS, TOKEN_LIST } from './tokens.js';
 
-export const balance = writable(null);       // e8s or null (null = not loaded)
+// Balances for all tokens: { ICP: 123456, ckBTC: 500, ... } or null per token
+export const balances = writable({});
 export const balanceLoading = writable(false);
 
+// Backward compat: single ICP balance
+export const balance = derived(balances, $b => $b.ICP ?? null);
+
 let pollInterval = null;
-let ledgerActor = null;
+let pollGeneration = 0;
 
-export async function refreshBalance() {
-  const agent = get(httpAgent);
-  const p = get(principalStore);
-  if (!agent || !p) { balance.set(null); return; }
-
-  if (!ledgerActor) {
-    ledgerActor = createLedgerActor(agent);
+export async function refreshBalance(tokenId = 'ICP', backendOverride = null) {
+  const gen = pollGeneration;
+  const backendActor = backendOverride || get(actorStore);
+  if (!backendActor) {
+    balances.update(b => ({ ...b, [tokenId]: null }));
+    return;
   }
-  if (!ledgerActor) return;
 
   balanceLoading.set(true);
   try {
-    const result = await ledgerActor.icrc1_balance_of({
-      owner: Principal.fromText(p),
-      subaccount: [],
-    });
-    balance.set(Number(result));
+    const result = await backendActor.get_deposit_balance(tokenId);
+    if (gen === pollGeneration) {
+      balances.update(b => ({ ...b, [tokenId]: Number(result) }));
+    }
   } catch (e) {
-    console.error('Failed to fetch balance:', e);
+    if (gen === pollGeneration) {
+      console.error(`Failed to fetch ${tokenId} balance:`, e);
+    }
   }
-  balanceLoading.set(false);
+  if (gen === pollGeneration) {
+    balanceLoading.set(false);
+  }
+}
+
+export async function refreshAllBalances() {
+  await Promise.all(TOKEN_LIST.map(t => refreshBalance(t)));
 }
 
 export function startBalancePolling() {
   stopBalancePolling();
-  refreshBalance();
+  refreshAllBalances();
   pollInterval = setInterval(() => {
-    if (!document.hidden) refreshBalance();
+    if (!document.hidden) refreshAllBalances();
   }, 15_000);
 }
 
 export function stopBalancePolling() {
+  pollGeneration++;
   if (pollInterval) {
     clearInterval(pollInterval);
     pollInterval = null;
   }
-  ledgerActor = null;
-  balance.set(null);
+  balances.set({});
 }
 
 /**
- * Approve the bounty canister to spend `amount_e8s` from the user's account.
- * Approval expires in 5 minutes.
- * @param {number} amount_e8s - amount in e8s to approve
- * @param {string} spenderPrincipalText - backend canister principal as text
- * @returns {Promise<bigint>} block index on success
+ * Approve the bounty canister to spend `amount` from the user's account.
+ * @param {number|bigint} amount - amount in smallest unit
+ * @param {string} spenderPrincipalText - backend canister principal
+ * @param {string} tokenId - token key ('ICP', 'ckBTC', etc.)
  */
-export async function approveSpend(amount_e8s, spenderPrincipalText) {
+export async function approveSpend(amount, spenderPrincipalText, tokenId = 'ICP') {
   const agent = get(httpAgent);
   if (!agent) throw new Error('Not authenticated');
 
-  // Create a fresh actor with the current agent
-  const actor = createLedgerActor(agent);
+  const actor = createLedgerActorForToken(agent, tokenId);
   if (!actor) throw new Error('Cannot create ledger actor');
 
+  const token = TOKENS[tokenId] || TOKENS.ICP;
   const expiresAt = BigInt(Date.now()) * 1_000_000n + 5n * 60n * 1_000_000_000n; // 5 minutes
 
   const result = await actor.icrc2_approve({
@@ -72,7 +81,7 @@ export async function approveSpend(amount_e8s, spenderPrincipalText) {
       owner: Principal.fromText(spenderPrincipalText),
       subaccount: [],
     },
-    amount: BigInt(amount_e8s),
+    amount: BigInt(amount),
     expected_allowance: [],
     expires_at: [expiresAt],
     fee: [],
@@ -85,7 +94,8 @@ export async function approveSpend(amount_e8s, spenderPrincipalText) {
     const key = Object.keys(err)[0];
     const detail = err[key];
     if (key === 'InsufficientFunds') {
-      throw new Error(`Insufficient ICP balance (have ${Number(detail.balance) / 1e8} ICP)`);
+      const bal = Number(detail.balance) / Math.pow(10, token.decimals);
+      throw new Error(`Insufficient ${token.symbol} balance (have ${bal.toFixed(4)} ${token.symbol})`);
     }
     throw new Error(`Approve failed: ${key}${detail?.message ? ': ' + detail.message : ''}`);
   }
@@ -93,7 +103,8 @@ export async function approveSpend(amount_e8s, spenderPrincipalText) {
   return result.Ok;
 }
 
-export function formatBalance(e8s) {
-  if (e8s == null) return '---';
-  return (e8s / 1e8).toFixed(4);
+export function formatBalance(amount, tokenId = 'ICP') {
+  if (amount == null) return '---';
+  const token = TOKENS[tokenId] || TOKENS.ICP;
+  return (amount / Math.pow(10, token.decimals)).toFixed(4);
 }

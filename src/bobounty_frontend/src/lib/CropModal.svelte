@@ -164,14 +164,14 @@
     padding: 0.75rem 1rem; z-index: 10;
   }
   .crop-close { background: none; border: none; color: #ccc; cursor: pointer; padding: 0.5rem; }
-  .crop-close:hover { color: #fff; }
+  .crop-close:hover { color: var(--text); }
   .crop-title { color: #ddd; font-size: 0.9rem; font-weight: 500; }
   .crop-reupload {
     display: flex; align-items: center; gap: 0.4rem;
     color: #ccc; font-size: 0.85rem; cursor: pointer;
     padding: 0.4rem 0.6rem; border-radius: 6px; transition: background 0.2s;
   }
-  .crop-reupload:hover { background: rgba(255,255,255,0.08); color: #fff; }
+  .crop-reupload:hover { background: rgba(232,185,49,0.08); color: var(--text); }
 
   .crop-viewport {
     position: relative; width: 300px; height: 300px;
@@ -190,16 +190,16 @@
   }
   .zoom-btn {
     width: 36px; height: 36px; border-radius: 8px;
-    border: 1px solid rgba(255,255,255,0.15); background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.15); background: rgba(232,185,49,0.08);
     color: #ddd; cursor: pointer; display: flex; align-items: center; justify-content: center;
     transition: background 0.2s;
   }
-  .zoom-btn:hover { background: rgba(255,255,255,0.15); color: #fff; }
+  .zoom-btn:hover { background: rgba(255,255,255,0.15); color: var(--text); }
 
   .crop-confirm {
     position: absolute; bottom: 2rem; right: 2rem;
     width: 56px; height: 56px; border-radius: 50%; border: none;
-    background: #22c55e; color: #fff; cursor: pointer;
+    background: #22c55e; color: var(--text); cursor: pointer;
     display: flex; align-items: center; justify-content: center;
     box-shadow: 0 4px 16px rgba(34,197,94,0.4);
     transition: transform 0.15s, background 0.2s;

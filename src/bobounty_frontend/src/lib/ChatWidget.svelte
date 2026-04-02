@@ -204,12 +204,12 @@
 
   .chat-bubble-btn {
     width: 52px; height: 52px; border-radius: 50%; border: none;
-    background: linear-gradient(135deg, #f59e0b, #d97706); color: #fff;
+    background: linear-gradient(135deg, #e8b931, #c89e20); color: var(--text);
     cursor: pointer; display: flex; align-items: center; justify-content: center;
-    box-shadow: 0 4px 20px rgba(245,158,11,0.4);
+    box-shadow: 0 4px 20px rgba(232,185,49,0.4);
     transition: transform 0.2s, box-shadow 0.2s;
   }
-  .chat-bubble-btn:hover { transform: scale(1.08); box-shadow: 0 6px 24px rgba(245,158,11,0.5); }
+  .chat-bubble-btn:hover { transform: scale(1.08); box-shadow: 0 6px 24px rgba(232,185,49,0.5); }
 
   .chat-hidden .chat-bubble-btn {
     transform: translateY(80px); opacity: 0; pointer-events: none;
@@ -228,10 +228,10 @@
 
   .chat-header {
     padding: 0.7rem 1rem 0.5rem;
-    background: linear-gradient(135deg, #f59e0b, #d97706); color: #fff;
+    background: linear-gradient(135deg, #e8b931, #c89e20); color: var(--text);
   }
   .chat-header-top { display: flex; justify-content: space-between; align-items: center; font-weight: 600; font-size: 0.9rem; }
-  .chat-close { background: none; border: none; color: #fff; cursor: pointer; opacity: 0.8; }
+  .chat-close { background: none; border: none; color: var(--text); cursor: pointer; opacity: 0.8; }
   .chat-close:hover { opacity: 1; }
 
   .chat-intro { padding: 0.8rem 1rem; }
@@ -241,12 +241,12 @@
     width: 100%; padding: 0.5rem 0.7rem; background: #12131e;
     border: 1px solid #2a2b38; border-radius: 8px; color: #e0e0e0; font-size: 0.82rem;
   }
-  .chat-field input:focus { outline: none; border-color: #f59e0b; }
-  .chat-field input::placeholder { color: #555; }
+  .chat-field input:focus { outline: none; border-color: #e8b931; }
+  .chat-field input::placeholder { color: var(--text-muted); }
   .chat-user-info {
     display: flex; align-items: center; gap: 8px;
-    padding: 0.5rem 0.7rem; background: rgba(245,158,11,0.06);
-    border: 1px solid rgba(245,158,11,0.15); border-radius: 8px;
+    padding: 0.5rem 0.7rem; background: rgba(232,185,49,0.06);
+    border: 1px solid rgba(232,185,49,0.15); border-radius: 8px;
   }
   .chat-user-name { font-size: 0.85rem; font-weight: 600; color: #e0e0e0; }
   .chat-user-pid { font-size: 0.72rem; color: #666; font-family: monospace; }
@@ -261,9 +261,9 @@
   }
   .chat-sender { font-size: 0.65rem; font-weight: 600; margin-bottom: 3px; opacity: 0.7; display: block; padding: 0 4px; }
   .chat-msg.user .chat-sender { text-align: right; color: #999; }
-  .chat-msg.admin .chat-sender { text-align: left; color: #f59e0b; }
+  .chat-msg.admin .chat-sender { text-align: left; color: #e8b931; }
   .chat-msg.user .chat-bubble { background: #2a2b38; color: #e0e0e0; border-bottom-right-radius: 4px; }
-  .chat-msg.admin .chat-bubble { background: #f59e0b; color: #fff; border-bottom-left-radius: 4px; }
+  .chat-msg.admin .chat-bubble { background: #e8b931; color: var(--text); border-bottom-left-radius: 4px; }
 
   .chat-resolved-btn {
     display: flex; align-items: center; gap: 0.4rem; justify-content: center;
@@ -282,14 +282,14 @@
     border: 1px solid #2a2b38; border-radius: 8px; color: #e0e0e0; font-size: 0.82rem;
     resize: none; font-family: inherit; line-height: 1.4; max-height: 80px; overflow-y: auto;
   }
-  .chat-input-row textarea:focus { outline: none; border-color: #f59e0b; }
+  .chat-input-row textarea:focus { outline: none; border-color: #e8b931; }
   .chat-input-row textarea::placeholder { color: #444; }
   .chat-input-row button {
-    background: #f59e0b; border: none; border-radius: 8px; padding: 0.5rem 0.7rem;
-    color: #fff; cursor: pointer; display: flex; align-items: center;
+    background: #e8b931; border: none; border-radius: 8px; padding: 0.5rem 0.7rem;
+    color: var(--text); cursor: pointer; display: flex; align-items: center;
   }
   .chat-input-row button:disabled { opacity: 0.4; cursor: not-allowed; }
-  .chat-input-row button:hover:not(:disabled) { background: #d97706; }
+  .chat-input-row button:hover:not(:disabled) { background: #c89e20; }
 
   @media (max-width: 480px) {
     .chat-panel { position: fixed; left: 0.5rem; right: 0.5rem; bottom: 64px; width: auto; max-height: 70vh; }

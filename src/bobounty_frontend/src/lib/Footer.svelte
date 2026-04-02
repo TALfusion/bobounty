@@ -13,7 +13,7 @@
       <!-- Brand -->
       <div class="footer-brand">
         <div class="footer-logo">
-          <span class="footer-logo-icon">B</span>
+          <img class="footer-logo-icon" src="/logo.png" alt="" />
           <span class="footer-logo-text">BoBounty</span>
         </div>
         <p class="footer-desc">Decentralized bounty evaluation,<br/>fully on-chain.</p>
@@ -31,9 +31,9 @@
 
         <div class="footer-col">
           <h4>Resources</h4>
+          <button onclick={() => nav("how-it-works")}>How It Works</button>
           <a href="https://internetcomputer.org" target="_blank" rel="noopener">ICP Blockchain</a>
           <a href="https://identity.ic0.app" target="_blank" rel="noopener">Internet Identity</a>
-          <a href="https://wiki.internetcomputer.org/wiki/BTS" target="_blank" rel="noopener">BTS Mechanism</a>
         </div>
 
         <div class="footer-col">
@@ -57,8 +57,8 @@
 <style>
   .footer {
     margin-top: auto;
-    background: linear-gradient(180deg, var(--bg) 0%, #080a0d 100%);
-    border-top: 1px solid var(--border);
+    background: linear-gradient(180deg, var(--bg) 0%, #0c0c0e 100%);
+    border-top: 1px solid rgba(232,185,49,0.08);
   }
 
   .footer-inner {
@@ -87,16 +87,10 @@
   }
 
   .footer-logo-icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 30px;
-    height: 30px;
-    background: var(--accent);
-    color: #000;
-    border-radius: 50%;
-    font-size: 14px;
-    font-weight: 800;
+    width: 38px;
+    height: 38px;
+    border-radius: 6px;
+    object-fit: contain;
   }
 
   .footer-logo-text {
@@ -131,7 +125,8 @@
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.8px;
-    color: var(--text-dim);
+    color: var(--accent);
+    opacity: 0.6;
     margin-bottom: 4px;
   }
 
@@ -151,7 +146,7 @@
 
   .footer-col button:hover,
   .footer-col a:hover {
-    color: var(--text);
+    color: var(--accent);
   }
 
   .footer-soon-link {
@@ -168,7 +163,7 @@
     text-transform: uppercase;
     letter-spacing: 0.5px;
     color: var(--text-muted);
-    background: rgba(255, 255, 255, 0.06);
+    background: rgba(232,185,49,0.06);
     padding: 2px 7px;
     border-radius: 4px;
   }
@@ -176,7 +171,7 @@
   /* Divider */
   .footer-divider {
     height: 1px;
-    background: var(--border);
+    background: rgba(232,185,49,0.08);
     margin-bottom: 24px;
   }
 

@@ -2,6 +2,7 @@
   import { shortPrincipal, principalToString, tokenPrices, tokenAmountToUsd } from '$lib/utils.js';
   import { TOKENS, parseTokenId, formatTokenAmount } from '$lib/tokens.js';
   import SubmitSolution from '$lib/SubmitSolution.svelte';
+  import { fireConfetti } from '$lib/confetti.js';
 
   import { onDestroy } from 'svelte';
 
@@ -182,10 +183,21 @@
     return new Date(Number(ns) / 1e6).toLocaleString();
   }
 
+  let prevPhase = $state(getPhaseKey(b));
+
   async function refresh() {
     try {
+      const oldPhase = getPhaseKey(b);
       const res = await backend.get_bounty(b.id);
-      if (res.length > 0) b = res[0];
+      if (res.length > 0) {
+        b = res[0];
+        const newPhase = getPhaseKey(b);
+        // Confetti when bounty settles and user won
+        if (oldPhase !== 'Settled' && newPhase === 'Settled' && principal) {
+          const userWon = b.payouts?.some(([p]) => principalToString(p) === principalToString(principal));
+          if (userWon) fireConfetti();
+        }
+      }
     } catch (e) { /* ignore */ }
   }
 
@@ -279,7 +291,7 @@
 
   function scoreColor(s) {
     if (s >= 75) return "#22c55e";
-    if (s >= 50) return "#f59e0b";
+    if (s >= 50) return "#e8b931";
     if (s >= 25) return "#f97316";
     return "#ef4444";
   }
@@ -587,9 +599,10 @@
 <style>
   .detail {
     background: var(--bg-card);
-    border: 1px solid var(--border);
+    border: 1px solid rgba(232,185,49,0.12);
     border-radius: var(--radius-lg);
     padding: 28px;
+    box-shadow: 0 0 20px rgba(232,185,49,0.04);
   }
 
   .detail-cover {
@@ -657,7 +670,7 @@
   .category-tag {
     font-size: 12px;
     color: var(--text-dim);
-    background: var(--bg-input);
+    background: var(--bg);
     padding: 4px 12px;
     border-radius: 20px;
   }
@@ -677,7 +690,8 @@
   }
 
   .info-item {
-    background: var(--bg-input);
+    background: var(--bg);
+    border: 1px solid rgba(232,185,49,0.08);
     border-radius: var(--radius);
     padding: 12px 14px;
     display: flex;
@@ -687,7 +701,7 @@
 
   .info-label {
     font-size: 11px;
-    color: var(--text-muted);
+    color: var(--accent); opacity: 0.6;
     text-transform: uppercase;
     letter-spacing: 0.5px;
   }
@@ -701,7 +715,7 @@
     font-size: 14px;
     font-weight: 600;
     margin-bottom: 10px;
-    color: var(--text-dim);
+    color: var(--accent);
   }
 
   .table {
@@ -715,7 +729,8 @@
     justify-content: space-between;
     align-items: center;
     padding: 10px 14px;
-    background: var(--bg-input);
+    background: var(--bg);
+    border: 1px solid rgba(232,185,49,0.08);
     border-radius: var(--radius);
     font-size: 13px;
   }
@@ -748,7 +763,7 @@
   .btn-sm.reject:hover { background: rgba(239,68,68,0.15); }
 
   .pay-input {
-    width: 70px; background: var(--bg-input); border: 1px solid var(--border);
+    width: 70px; background: var(--bg); border: 1px solid rgba(232,185,49,0.08);
     border-radius: 6px; padding: 4px 8px; color: var(--text); font-size: 12px; text-align: center;
   }
   .pay-input::-webkit-inner-spin-button { -webkit-appearance: none; }
@@ -757,20 +772,20 @@
   /* Propose CTA */
   .propose-cta {
     text-align: center; padding: 24px;
-    background: rgba(245,158,11,0.03); border: 1px solid rgba(245,158,11,0.1);
+    background: rgba(232,185,49,0.03); border: 1px solid rgba(232,185,49,0.1);
     border-radius: var(--radius-lg);
   }
-  .propose-cta h3 { font-size: 16px; font-weight: 600; margin-bottom: 6px; color: #fff; }
+  .propose-cta h3 { font-size: 16px; font-weight: 600; margin-bottom: 6px; color: var(--accent); }
   .propose-cta p { font-size: 13px; color: var(--text-dim); margin-bottom: 14px; }
 
   /* Propose form */
   .propose-section {
-    border: 1px solid rgba(245,158,11,0.15); border-radius: var(--radius-lg);
-    padding: 20px; background: rgba(245,158,11,0.02);
+    border: 1px solid rgba(232,185,49,0.15); border-radius: var(--radius-lg);
+    padding: 20px; background: rgba(232,185,49,0.02);
   }
 
   .eval-card {
-    background: var(--bg-card); border: 1px solid var(--border);
+    background: var(--bg-card); border: 1px solid rgba(232,185,49,0.08);
     border-radius: var(--radius); padding: 14px 16px; margin-bottom: 10px;
   }
   .eval-header {

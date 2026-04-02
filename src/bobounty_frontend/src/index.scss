@@ -1,30 +1,33 @@
 :root {
-  --bg: #13141c;
-  --bg-card: #1c1d28;
-  --bg-hover: #22232f;
-  --bg-input: #13141c;
-  --bg-surface: #1a1b26;
-  --border: #252530;
-  --border-hover: rgba(255,255,255,0.12);
-  --border-focus: #fbbf24;
-  --text: #e0e0e0;
-  --text-dim: #999;
-  --text-muted: #555;
-  --accent: #f59e0b;
-  --accent-light: #fbbf24;
-  --accent-dark: #d97706;
-  --accent-glow: rgba(245, 158, 11, 0.15);
+  /* Logo palette: pure black bg, neutral dark-grey surfaces, warm gold accents */
+  --bg: #0c0c0e;
+  --bg-card: #1a1a1f;
+  --bg-hover: #232328;
+  --bg-input: #121214;
+  --bg-surface: #161618;
+  --border: rgba(232,185,49,0.10);
+  --border-hover: rgba(232,185,49,0.25);
+  --border-focus: #e8b931;
+  --text: #eae8e0;
+  --text-dim: #8a877e;
+  --text-muted: #4a483f;
+  --accent: #e8b931;
+  --accent-light: #f0c840;
+  --accent-dark: #c89e20;
+  --accent-glow: rgba(232, 185, 49, 0.10);
   --green: #22c55e;
-  --orange: #f59e0b;
+  --orange: #e8b931;
   --red: #ef4444;
-  --yellow: #fbbf24;
+  --yellow: #f0c840;
   --cyan: #60a5fa;
   --purple: #a855f7;
   --pink: #f472b6;
-  --radius: 10px;
-  --radius-lg: 14px;
-  --radius-xl: 20px;
-  --transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  --radius: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --transition: all 0.2s ease;
+  --gold-border: 1px solid rgba(232,185,49,0.12);
+  --gold-glow: 0 0 20px rgba(232,185,49,0.06);
 }
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -40,14 +43,14 @@ html, body {
   line-height: 1.5;
 }
 
-/* Subtle grid background */
+/* Grid background with gold tint */
 body {
   background-color: var(--bg);
   background-image:
-    radial-gradient(ellipse 70% 50% at 50% 0%, rgba(245,158,11,0.03) 0%, transparent 70%),
-    linear-gradient(rgba(245,158,11,0.02) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(245,158,11,0.02) 1px, transparent 1px);
-  background-size: 100% 100%, 60px 60px, 60px 60px;
+    radial-gradient(ellipse 60% 40% at 50% 0%, rgba(232,185,49,0.05) 0%, transparent 60%),
+    linear-gradient(rgba(232,185,49,0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(232,185,49,0.025) 1px, transparent 1px);
+  background-size: 100% 100%, 56px 56px, 56px 56px;
   background-attachment: fixed;
 }
 
@@ -56,10 +59,35 @@ input, select, textarea { font-family: inherit; outline: none; }
 ::selection { background: var(--accent); color: #000; }
 
 /* Scrollbar */
-::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar { width: 5px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: #252530; border-radius: 3px; }
-::-webkit-scrollbar-thumb:hover { background: #333; }
+::-webkit-scrollbar-thumb { background: rgba(232,185,49,0.15); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(232,185,49,0.3); }
+
+/* ── Global Keyframes ── */
+@keyframes shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+@keyframes fadeSlideIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* ── Skeleton Utility ── */
+.skeleton-line {
+  background: linear-gradient(90deg, rgba(255,255,255,0.03) 25%, rgba(255,255,255,0.07) 50%, rgba(255,255,255,0.03) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite;
+  border-radius: 6px;
+}
+.skeleton-line.lg { height: 20px; }
+.skeleton-line.sm { height: 14px; }
+.skeleton-line.xs { height: 10px; }
 
 /* Mobile adaptation — all rules inside @media, desktop unchanged */
 @import './mobile.scss';

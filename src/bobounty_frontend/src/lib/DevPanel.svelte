@@ -87,6 +87,19 @@
   }
 
   let expireId = $state("0");
+  let faucetAmount = $state("10");
+  let faucetLoading = $state(false);
+
+  async function doFaucet() {
+    faucetLoading = true;
+    try {
+      const e8s = BigInt(Math.floor(parseFloat(faucetAmount) * 1e8));
+      await backend.dev_faucet("ICP", e8s);
+      show(`+${faucetAmount} ICP`);
+      if (onrefresh) onrefresh();
+    } catch (e) { show(`${e.message || e}`.slice(0, 60)); }
+    faucetLoading = false;
+  }
 </script>
 
 <div class="dev-panel" class:collapsed={!open}>
@@ -131,6 +144,17 @@
         </div>
         <div class="reg-row">
           <input type="text" bind:value={regCategory} placeholder="category" />
+        </div>
+      </div>
+
+      <!-- Faucet -->
+      <div class="panel-section">
+        <span class="panel-label">Faucet (Test ICP)</span>
+        <div class="reg-row">
+          <input type="number" bind:value={faucetAmount} placeholder="ICP" min="0.01" step="0.1" />
+          <button class="action-btn sm faucet" onclick={doFaucet} disabled={faucetLoading || !testMode}>
+            {faucetLoading ? '...' : '💰 Faucet'}
+          </button>
         </div>
       </div>
 
@@ -191,7 +215,7 @@
 
   .mode-btn {
     width: 100%; padding: 7px 12px;
-    background: rgba(255,255,255,0.03); border: 1px solid var(--border);
+    background: rgba(232,185,49,0.03); border: 1px solid var(--border);
     border-radius: 8px; font-size: 11px; font-weight: 600;
     color: var(--text-muted); transition: all 0.15s; cursor: pointer;
   }
@@ -226,6 +250,11 @@
   }
   .action-btn.red:hover { background: rgba(239,68,68,0.12); border-color: rgba(239,68,68,0.3); }
   .action-btn.sm { padding: 5px 10px; }
+  .action-btn.faucet {
+    background: rgba(34,197,94,0.08); border-color: rgba(34,197,94,0.2); color: #4ade80;
+  }
+  .action-btn.faucet:hover { background: rgba(34,197,94,0.15); border-color: rgba(34,197,94,0.35); }
+  .action-btn.faucet:disabled { opacity: 0.35; }
 
   .reg-row { display: flex; gap: 4px; }
   .reg-row input {

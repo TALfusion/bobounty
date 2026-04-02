@@ -1,3 +1,5 @@
+import { TOKENS } from '$lib/tokens.js';
+
 // ── Constants (mirror backend types.rs) ──
 
 export const PROPOSER_BOND_PCT = 8;
@@ -197,10 +199,20 @@ export function validateCategory(category, subcategory) {
   return { valid: true, error: null };
 }
 
-export function validateAmount(amount) {
+export function validateAmount(amount, tokenId) {
+  const token = TOKENS[tokenId] || TOKENS.ICP;
   if (!amount || amount <= 0) return { valid: false, error: "Amount must be positive" };
-  if (amount < 0.01) return { valid: false, error: "Minimum 0.01 ICP" };
-  if (amount > 100000) return { valid: false, error: "Maximum 100,000 ICP" };
+
+  const limits = {
+    ICP:    { min: 0.01,    max: 100000 },
+    ckBTC:  { min: 0.00001, max: 10 },
+    ckETH:  { min: 0.0001,  max: 100 },
+    ckUSDT: { min: 0.01,    max: 1000000 },
+  };
+  const { min, max } = limits[tokenId] || limits.ICP;
+
+  if (amount < min) return { valid: false, error: `Minimum ${min} ${token.symbol}` };
+  if (amount > max) return { valid: false, error: `Maximum ${max.toLocaleString()} ${token.symbol}` };
   return { valid: true, error: null };
 }
 
@@ -218,6 +230,11 @@ export function validateDeadline(deadlineDate) {
 
 export function formatICP(n) {
   return Number(n).toFixed(2);
+}
+
+export function formatToken(n, tokenId) {
+  const token = TOKENS[tokenId] || TOKENS.ICP;
+  return Number(n).toFixed(Math.min(token.decimals, 4));
 }
 
 export function formatDate(date) {

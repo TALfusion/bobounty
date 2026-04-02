@@ -128,6 +128,182 @@
 
       <p class="legal-closing"><em>This policy tries to be honest about a system that runs on public infrastructure where we have limited control. Most of the privacy protection comes from the architecture itself — pseudonymous identifiers, client-side encryption, no servers — not from promises we make.</em></p>
     </div>
+  {:else if type === "how-it-works"}
+    <div class="legal-content how-it-works">
+      <h1>How BoBounty Works</h1>
+      <p class="legal-meta">A guide to bounties, bonds, evaluation, and the Bayesian Truth Serum</p>
+
+      <h2>The Big Picture</h2>
+      <p>BoBounty is a decentralized bounty platform. Someone posts a task with a reward, others submit solutions, and the best work gets paid. No middlemen, no trust required — everything runs on smart contracts.</p>
+      <p>The tricky part is: <strong>who decides which solution is best?</strong> That's where the BTS mechanism comes in. But first, the basics.</p>
+
+      <h2>1. Bounty Types</h2>
+      <div class="card-grid">
+        <div class="info-card">
+          <div class="info-card-icon" style="--c: var(--cyan)">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+          </div>
+          <h3>Best of Pool</h3>
+          <p>Everyone submits before the deadline. After reveal, the creator proposes scores. Best solution wins the bounty.</p>
+        </div>
+        <div class="info-card">
+          <div class="info-card-icon" style="--c: var(--green)">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+          </div>
+          <h3>First Accepted</h3>
+          <p>The creator reviews submissions as they come in. First solution that's accepted wins. Bounty closes immediately.</p>
+        </div>
+        <div class="info-card">
+          <div class="info-card-icon" style="--c: var(--orange)">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>
+          </div>
+          <h3>Continuous</h3>
+          <p>An open pool (like bug bounties). The creator pays per valid submission from the pool. No deadline, runs until the funds are exhausted.</p>
+        </div>
+      </div>
+
+      <h2>2. The Bounty Lifecycle</h2>
+      <div class="lifecycle">
+        <div class="lc-step">
+          <span class="lc-num">1</span>
+          <div>
+            <strong>Create</strong>
+            <p>Creator posts a bounty, deposits the reward + a proposer bond (8%).</p>
+          </div>
+        </div>
+        <div class="lc-step">
+          <span class="lc-num">2</span>
+          <div>
+            <strong>Commit</strong>
+            <p>Hunters submit a hash of their solution (commit). This prevents copying.</p>
+          </div>
+        </div>
+        <div class="lc-step">
+          <span class="lc-num">3</span>
+          <div>
+            <strong>Reveal</strong>
+            <p>After the deadline, hunters reveal their actual solution. The hash must match their commit.</p>
+          </div>
+        </div>
+        <div class="lc-step">
+          <span class="lc-num">4</span>
+          <div>
+            <strong>Propose Evaluation</strong>
+            <p>The bounty creator scores each submission (0-100) and proposes a reward distribution.</p>
+          </div>
+        </div>
+        <div class="lc-step">
+          <span class="lc-num">5</span>
+          <div>
+            <strong>Challenge Window (24h)</strong>
+            <p>Any submitter can challenge the creator's evaluation if they think it's unfair. If no one challenges, the proposed evaluation is finalized.</p>
+          </div>
+        </div>
+        <div class="lc-step">
+          <span class="lc-num">6</span>
+          <div>
+            <strong>BTS Evaluation</strong>
+            <p>If challenged, independent evaluators are invited to score submissions using the Bayesian Truth Serum. Their consensus determines the final scores.</p>
+          </div>
+        </div>
+        <div class="lc-step">
+          <span class="lc-num">7</span>
+          <div>
+            <strong>Settlement</strong>
+            <p>Funds are distributed based on final scores. Bonds are returned or redistributed.</p>
+          </div>
+        </div>
+      </div>
+
+      <h2>3. What Are Bonds?</h2>
+      <p>Bonds are deposits that keep everyone honest. They're like a security deposit — you get it back if you behave, you lose it if you don't.</p>
+
+      <div class="bond-table">
+        <div class="bond-row header">
+          <span>Bond</span><span>Who pays</span><span>Amount</span><span>When returned</span>
+        </div>
+        <div class="bond-row">
+          <span><strong>Proposer Bond</strong></span>
+          <span>Bounty creator</span>
+          <span>8% of bounty</span>
+          <span>If their evaluation is accepted or close to BTS consensus</span>
+        </div>
+        <div class="bond-row">
+          <span><strong>Challenger Bond</strong></span>
+          <span>Submitter who challenges</span>
+          <span>10% of bounty</span>
+          <span>If BTS consensus differs significantly from the creator's proposal</span>
+        </div>
+        <div class="bond-row">
+          <span><strong>Evaluator Bond</strong></span>
+          <span>Each BTS evaluator</span>
+          <span>5% of bounty</span>
+          <span>After submitting their evaluation report</span>
+        </div>
+      </div>
+
+      <p>If the creator proposes fair scores, nobody challenges, and everyone saves time and bond fees. The challenge mechanism only kicks in when someone thinks the evaluation is dishonest.</p>
+
+      <h2>4. What is BTS (Bayesian Truth Serum)?</h2>
+      <p>BTS is a mechanism for getting honest answers from people, even when there's no way to verify the truth. Here's how it works in BoBounty:</p>
+
+      <ol>
+        <li><strong>Random evaluators are selected</strong> — the system uses a verifiable random function (VRF) to pick evaluators from a pool of registered ones, weighted by reputation.</li>
+        <li><strong>Each evaluator scores independently</strong> — they review the submissions and assign scores (0-100) without seeing other evaluators' scores.</li>
+        <li><strong>Each evaluator predicts the group</strong> — besides their own score, they predict what they think the average score will be. This is the key insight of BTS.</li>
+        <li><strong>Honest scorers are rewarded</strong> — the math behind BTS proves that your best strategy is to score honestly. Trying to game the system (scoring strategically to manipulate outcomes) actually hurts your score.</li>
+      </ol>
+
+      <p>The result: a consensus score that's remarkably resistant to manipulation, without needing a central judge.</p>
+
+      <h2>5. Evaluator Reputation</h2>
+      <p>Evaluators build reputation over time in specific categories. Higher reputation means:</p>
+      <ul>
+        <li>Higher chance of being selected for evaluations</li>
+        <li>More weight in the BTS scoring</li>
+        <li>Better earnings from evaluation fees</li>
+      </ul>
+      <p>Reputation decays if you're inactive (2% per 30 days) and grows when you participate honestly. It's tracked per category — being a great Security evaluator doesn't make you a Design expert.</p>
+
+      <h2>6. Where Does the Money Go?</h2>
+      <p>When a bounty is settled, the reward pool is distributed based on final scores. If a challenge happened:</p>
+      <ul>
+        <li><strong>Creator was honest</strong> — proposer bond returned, challenger loses their bond (redistributed to evaluators)</li>
+        <li><strong>Creator was dishonest</strong> — proposer bond forfeited (redistributed to submitters), challenger bond returned</li>
+        <li><strong>Evaluators</strong> — get their bond back + a share of the losing party's forfeited bond</li>
+      </ul>
+
+      <h2>7. Getting Started</h2>
+      <div class="card-grid">
+        <div class="info-card">
+          <h3>As a Hunter</h3>
+          <ol>
+            <li>Browse open bounties</li>
+            <li>Submit your solution</li>
+            <li>Get paid if your work is the best</li>
+          </ol>
+        </div>
+        <div class="info-card">
+          <h3>As a Creator</h3>
+          <ol>
+            <li>Post a bounty with a reward</li>
+            <li>Review submissions</li>
+            <li>Propose fair scores</li>
+          </ol>
+        </div>
+        <div class="info-card">
+          <h3>As an Evaluator</h3>
+          <ol>
+            <li>Register in your expert categories</li>
+            <li>Get selected for disputed bounties</li>
+            <li>Score honestly, earn reputation + fees</li>
+          </ol>
+        </div>
+      </div>
+
+      <p class="legal-closing"><em>BoBounty replaces trust with math. The bond system ensures everyone has skin in the game, and BTS ensures honest evaluation wins. No judges, no appeals — just aligned incentives.</em></p>
+    </div>
+
   {:else}
     <div class="legal-content">
       <h1>Terms of Service</h1>
@@ -379,9 +555,110 @@
     border-top: 1px solid var(--border);
   }
 
+  /* ── How it works ── */
+  .card-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 12px;
+    margin: 16px 0;
+  }
+
+  .info-card {
+    background: rgba(255,255,255,0.02);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+  }
+
+  .info-card-icon {
+    width: 36px; height: 36px;
+    display: flex; align-items: center; justify-content: center;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--c) 12%, transparent);
+    color: var(--c);
+    margin-bottom: 12px;
+  }
+
+  .info-card h3 {
+    font-size: 0.95rem; font-weight: 600; color: var(--text); margin-bottom: 6px;
+  }
+
+  .info-card p, .info-card ol {
+    font-size: 0.82rem; color: var(--text-muted); line-height: 1.6; margin: 0;
+  }
+
+  .info-card ol {
+    padding-left: 1.2rem; margin-top: 4px;
+  }
+
+  .info-card ol li {
+    font-size: 0.82rem; margin-bottom: 2px;
+  }
+
+  /* Lifecycle */
+  .lifecycle {
+    display: flex; flex-direction: column; gap: 0; margin: 16px 0;
+  }
+
+  .lc-step {
+    display: flex; align-items: flex-start; gap: 16px;
+    padding: 14px 0;
+    border-left: 2px solid var(--border);
+    margin-left: 15px;
+    padding-left: 24px;
+    position: relative;
+  }
+
+  .lc-step:last-child { border-left-color: transparent; }
+
+  .lc-num {
+    position: absolute; left: -13px;
+    width: 24px; height: 24px;
+    display: flex; align-items: center; justify-content: center;
+    border-radius: 50%;
+    background: var(--accent);
+    color: #000;
+    font-size: 11px; font-weight: 800;
+    flex-shrink: 0;
+  }
+
+  .lc-step strong {
+    display: block; font-size: 0.92rem; color: var(--text); margin-bottom: 2px;
+  }
+
+  .lc-step p {
+    font-size: 0.82rem; color: var(--text-muted); line-height: 1.5; margin: 0;
+  }
+
+  /* Bond table */
+  .bond-table {
+    border: 1px solid var(--border); border-radius: 12px;
+    overflow: hidden; margin: 16px 0;
+  }
+
+  .bond-row {
+    display: grid; grid-template-columns: 1.2fr 1fr 0.8fr 1.5fr;
+    padding: 10px 16px;
+    font-size: 0.82rem; color: var(--text-muted);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .bond-row:last-child { border-bottom: none; }
+
+  .bond-row.header {
+    background: rgba(232,185,49,0.03);
+    font-weight: 600; color: var(--text-dim);
+    font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em;
+  }
+
+  .bond-row strong { color: var(--text); }
+
   @media (max-width: 768px) {
     .legal-content {
       padding: 1.5rem;
     }
+    .bond-row { grid-template-columns: 1fr; gap: 4px; padding: 12px 16px; }
+    .bond-row.header { display: none; }
+    .card-grid { grid-template-columns: 1fr; }
   }
 </style>

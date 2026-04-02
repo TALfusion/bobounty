@@ -1,10 +1,15 @@
 <script>
-  import { shortPrincipal, formatICP, e8sToUsd, icpPrice } from '$lib/utils.js';
+  import { shortPrincipal, tokenPrices, tokenAmountToUsd } from '$lib/utils.js';
+  import { TOKENS, parseTokenId, formatTokenAmount } from '$lib/tokens.js';
+  import { onDestroy } from 'svelte';
 
   let { bounty, backend, onclose, onsubmitted } = $props();
 
-  let price = $state(null);
-  icpPrice.subscribe(v => price = v);
+  let prices = $state({});
+  const unsubPrice = tokenPrices.subscribe(v => prices = v);
+  onDestroy(() => unsubPrice());
+
+  let tokenKey = $derived(parseTokenId(bounty.token));
 
   let step = $state(1); // 1=describe, 2=files, 3=review
   let title = $state("");
@@ -96,21 +101,27 @@
         combined.set(saltBytes, solutionBytes.length);
 
         const hashBuffer = await crypto.subtle.digest('SHA-256', combined);
-        const hash = new Uint8Array(hashBuffer);
+        const hash = Array.from(new Uint8Array(hashBuffer));
 
         await backend.commit(bounty.id, hash);
         // Store solution + salt locally for reveal later
+        // Use chunked btoa to avoid stack overflow on large arrays
+        let binary = '';
+        const chunkSize = 8192;
+        for (let i = 0; i < solutionBytes.length; i += chunkSize) {
+          binary += String.fromCharCode.apply(null, solutionBytes.subarray(i, i + chunkSize));
+        }
         localStorage.setItem(`bobounty_solution_${bounty.id}`, JSON.stringify({
           title, description,
           fileNames: files.map(f => f.name),
           salt,
-          solutionBase64: btoa(String.fromCharCode(...solutionBytes)),
+          solutionBase64: btoa(binary),
         }));
         committed = true;
         step = 4; // success
       } else {
         // Direct submit for FirstAccepted / Continuous
-        await backend.submit_solution(bounty.id, solutionBytes);
+        await backend.submit_solution(bounty.id, Array.from(solutionBytes));
         step = 4; // success
       }
     } catch (e) {
@@ -148,7 +159,7 @@
         <div class="step">
           <div class="bounty-context">
             <span class="ctx-label">Submitting to</span>
-            <span class="ctx-title">Bounty #{Number(bounty.id)} — {formatICP(bounty.amount)} ICP {#if price != null}<span style="color: var(--text-muted); font-size: 13px; font-weight: 400; margin-left: 4px;">{e8sToUsd(bounty.amount, price)}</span>{/if}</span>
+            <span class="ctx-title">Bounty #{Number(bounty.id)} — {formatTokenAmount(bounty.amount, tokenKey)} {TOKENS[tokenKey].symbol} {#if prices[tokenKey] != null}<span style="color: var(--text-muted); font-size: 13px; font-weight: 400; margin-left: 4px;">{tokenAmountToUsd(bounty.amount, tokenKey, prices)}</span>{/if}</span>
           </div>
 
           <div class="field">
@@ -296,7 +307,7 @@
   }
   .wizard-header h2 { font-size: 20px; font-weight: 700; }
   .close-btn { background: none; color: var(--text-muted); transition: color 0.15s; }
-  .close-btn:hover { color: #fff; }
+  .close-btn:hover { color: var(--text); }
 
   /* Progress */
   .progress {
@@ -313,7 +324,7 @@
     font-size: 12px; font-weight: 700;
     background: var(--bg-input); border: 2px solid var(--border); color: var(--text-muted);
   }
-  .prog-step.active .prog-dot { border-color: var(--accent); color: var(--accent); background: rgba(245,158,11,0.1); }
+  .prog-step.active .prog-dot { border-color: var(--accent); color: var(--accent); background: rgba(232,185,49,0.1); }
   .prog-step.done .prog-dot { border-color: var(--green); color: var(--green); background: rgba(52,199,89,0.1); }
   .prog-step span { font-size: 11px; color: var(--text-muted); font-weight: 500; }
   .prog-step.active span { color: var(--accent); }
@@ -379,7 +390,7 @@
   .rev-file { font-size: 12px; background: var(--bg-input); padding: 4px 10px; border-radius: 8px; border: 1px solid var(--border); color: var(--text-dim); }
 
   .notice {
-    background: rgba(245,158,11,0.06); border: 1px solid rgba(245,158,11,0.15);
+    background: rgba(232,185,49,0.06); border: 1px solid rgba(232,185,49,0.15);
     border-radius: 10px; padding: 14px 16px; font-size: 13px; color: var(--accent); line-height: 1.5; margin-top: 8px;
   }
 

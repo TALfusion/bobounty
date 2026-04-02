@@ -1,6 +1,13 @@
 type BountyId = nat64;
 type Tokens = nat64;
 
+type TokenId = variant {
+    ICP;
+    CkBTC;
+    CkETH;
+    CkUSDT;
+};
+
 type BountyType = variant {
     BestOfPool;
     FirstAccepted;
@@ -37,6 +44,7 @@ type EvaluatorReport = record {
 type Bounty = record {
     id : BountyId;
     bounty_type : BountyType;
+    token : TokenId;
     creator : principal;
     description : text;
     category : text;
@@ -113,6 +121,7 @@ type EvaluatorInfo = record {
 type BountySummary = record {
     id : BountyId;
     bounty_type : BountyType;
+    token : TokenId;
     creator : principal;
     creator_nickname : text;
     description : text;
@@ -140,6 +149,7 @@ type Suggestion = record {
 type FailedTransfer = record {
     to : principal;
     amount : Tokens;
+    token : TokenId;
     error : text;
 };
 
@@ -156,7 +166,7 @@ type PaginatedSummaries = record {
 };
 
 service : {
-    create_bounty : (text, text, text, nat64, Tokens) -> (BountyId);
+    create_bounty : (text, text, text, nat64, Tokens, text) -> (BountyId);
     submit_solution : (BountyId, blob) -> ();
     commit : (BountyId, blob) -> ();
     reveal : (BountyId, blob, blob) -> ();
@@ -176,7 +186,9 @@ service : {
     get_bounty_image : (BountyId) -> (blob) query;
     get_deposit_address : () -> (text) query;
     get_canister_principal : () -> (principal) query;
-    get_balance : () -> (nat64);
+    withdraw : (text) -> (nat64);
+    get_deposit_balance : (text) -> (nat64);
+    get_balance : (text) -> (nat64);
     get_bounty : (BountyId) -> (opt Bounty) query;
     list_bounties : () -> (vec record { BountyId; Bounty }) query;
     get_reputation_multiplier : (principal, text) -> (float64) query;
@@ -198,7 +210,8 @@ service : {
     retry_failed_transfers : (BountyId) -> ();
     set_test_mode : (bool) -> ();
     is_test_mode : () -> (bool) query;
+    dev_faucet : (text, nat64) -> ();
     reset_state : () -> ();
     expire_bounty_deadline : (BountyId) -> ();
-    seed_test_bounty : (text, text, text, Tokens, nat8) -> (BountyId);
+    seed_test_bounty : (text, text, text, Tokens, nat8, text) -> (BountyId);
 };

@@ -353,6 +353,8 @@ pub struct PaginatedSummaries {
 pub struct FailedTransfer {
     pub to: Principal,
     pub amount: Tokens,
+    #[serde(default)]
+    pub token: TokenId,
     pub error: String,
 }
 

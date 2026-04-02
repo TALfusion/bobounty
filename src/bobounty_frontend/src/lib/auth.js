@@ -280,6 +280,58 @@ export async function logout() {
 }
 
 // ============================================================
+// Re-authenticate (confirm identity for sensitive actions)
+// ============================================================
+
+/**
+ * Re-authenticate via Internet Identity / NFID.
+ * Opens the II popup; resolves `true` if the same principal logs in, `false` otherwise.
+ */
+export async function reauthenticate() {
+  const method = get(authMethod);
+  const currentPrincipal = get(principal);
+  if (!currentPrincipal) return false;
+
+  // For dev identities, always pass
+  if (method === 'dev') return true;
+
+  // For mnemonic, fall back to password
+  if (method === 'mnemonic') return null; // caller should use password
+
+  let client = get(authClient);
+  if (!client) {
+    client = await AuthClient.create();
+    authClient.set(client);
+  }
+
+  const provider = method === 'nfid' ? 'nfid' : 'ii';
+  let url = provider === 'nfid' ? nfidUrl : iiUrl;
+  if (!url && process.env.DFX_NETWORK === 'local') {
+    const port = window.location.port || '8000';
+    url = `http://${process.env.CANISTER_ID_INTERNET_IDENTITY}.localhost:${port}`;
+  }
+
+  try {
+    await new Promise((resolve, reject) => {
+      client.login({
+        identityProvider: url,
+        maxTimeToLive: BigInt(5) * BigInt(60_000_000_000), // 5 min
+        onSuccess: resolve,
+        onError: (err) => reject(new Error(err || 'Re-authentication failed')),
+        windowOpenerFeatures:
+          `left=${window.screen.width / 2 - 250},top=${window.screen.height / 2 - 350},toolbar=0,location=0,menubar=0,width=500,height=700`,
+      });
+    });
+
+    const identity = client.getIdentity();
+    const newPrincipal = identity.getPrincipal().toText();
+    return newPrincipal === currentPrincipal;
+  } catch {
+    return false;
+  }
+}
+
+// ============================================================
 // Session Password System
 // ============================================================
 

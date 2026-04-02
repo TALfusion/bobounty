@@ -34,25 +34,33 @@
     draft.subcategory = draft.subcategory === value ? "" : value;
   }
 
-  function handleImageSelect(e) {
+  let dragOver = $state(false);
+
+  function handleImageFile(file) {
     imageError = "";
-    const file = e.target.files?.[0];
     if (!file) return;
     if (!file.type.startsWith("image/")) { imageError = "Please select an image file"; return; }
     if (file.size > 512 * 1024) { imageError = "Image must be under 512KB"; return; }
     const reader = new FileReader();
     reader.onload = () => {
-      imagePreview = reader.result;
-      draft._imagePreview = reader.result;
-    };
-    reader.readAsDataURL(file);
-    // Read as array buffer for backend
-    const bufReader = new FileReader();
-    bufReader.onload = () => {
-      const bytes = new Uint8Array(bufReader.result);
+      const bytes = new Uint8Array(reader.result);
+      const blob = new Blob([bytes], { type: file.type });
+      const url = URL.createObjectURL(blob);
+      imagePreview = url;
+      draft._imagePreview = url;
       if (onimage) onimage(bytes);
     };
-    bufReader.readAsArrayBuffer(file);
+    reader.readAsArrayBuffer(file);
+  }
+
+  function handleImageSelect(e) {
+    handleImageFile(e.target.files?.[0]);
+  }
+
+  function handleImageDrop(e) {
+    e.preventDefault();
+    dragOver = false;
+    handleImageFile(e.dataTransfer?.files?.[0]);
   }
 
   function removeImage() {
@@ -120,9 +128,14 @@
         </button>
       </div>
     {:else}
-      <label class="image-dropzone" for="bounty-image">
+      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+      <label class="image-dropzone" for="bounty-image" class:drag-over={dragOver}
+        ondrop={handleImageDrop}
+        ondragover={(e) => { e.preventDefault(); dragOver = true; }}
+        ondragleave={() => dragOver = false}
+      >
         <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
-        <span>Click to upload</span>
+        <span>{dragOver ? 'Drop image here' : 'Click or drag to upload'}</span>
         <span class="image-hint">PNG, JPG, WebP (max 512KB)</span>
       </label>
       <input id="bounty-image" type="file" accept="image/png,image/jpeg,image/webp" onchange={handleImageSelect} hidden />
@@ -210,11 +223,15 @@
   /* Image upload */
   .image-dropzone {
     display: flex; flex-direction: column; align-items: center; justify-content: center;
-    gap: 6px; padding: 24px; border: 2px dashed rgba(255,255,255,0.08);
+    gap: 6px; padding: 24px; border: 2px dashed rgba(232,185,49,0.08);
     border-radius: var(--radius); cursor: pointer; transition: all 0.15s;
     color: var(--text-muted);
   }
-  .image-dropzone:hover { border-color: rgba(245,158,11,0.3); color: var(--accent-light); }
+  .image-dropzone:hover, .image-dropzone.drag-over {
+    border-color: var(--accent);
+    color: var(--accent-light);
+    background: rgba(232,185,49,0.04);
+  }
   .image-dropzone span { font-size: 13px; font-weight: 500; }
   .image-hint { font-size: 11px !important; color: var(--text-muted) !important; font-weight: 400 !important; }
 
@@ -228,7 +245,7 @@
   .image-remove {
     position: absolute; top: 6px; right: 6px; background: rgba(0,0,0,0.7);
     border: 1px solid rgba(255,255,255,0.15); border-radius: 8px; padding: 4px;
-    color: #fff; cursor: pointer; transition: background 0.15s;
+    color: var(--text); cursor: pointer; transition: background 0.15s;
   }
   .image-remove:hover { background: rgba(239,68,68,0.8); }
 
@@ -257,20 +274,20 @@
   .cat-grid { display: flex; flex-wrap: wrap; gap: 6px; }
 
   .cat-chip {
-    background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06);
-    border-radius: 999px; padding: 7px 16px; color: #888;
+    background: rgba(232,185,49,0.03); border: 1px solid rgba(232,185,49,0.06);
+    border-radius: 999px; padding: 7px 16px; color: var(--text-dim);
     font-size: 12px; font-weight: 500; transition: all 0.15s;
   }
-  .cat-chip:hover { color: #ddd; border-color: rgba(255,255,255,0.12); }
+  .cat-chip:hover { color: #ddd; border-color: rgba(232,185,49,0.12); }
   .cat-chip.active {
-    background: rgba(245,158,11,0.12); border-color: var(--accent);
-    color: var(--accent-light, #fbbf24); font-weight: 600;
+    background: rgba(232,185,49,0.12); border-color: var(--accent);
+    color: var(--accent-light, #f0c840); font-weight: 600;
   }
 
   /* Subcategories */
   .sub-section {
     margin-top: 12px; padding-top: 12px;
-    border-top: 1px solid rgba(255,255,255,0.04);
+    border-top: 1px solid rgba(232,185,49,0.04);
     animation: fadeIn 0.15s ease-out;
   }
   .sub-label {
@@ -281,11 +298,11 @@
   .sub-grid { display: flex; flex-wrap: wrap; gap: 5px; }
 
   .sub-chip {
-    background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.05);
-    border-radius: 8px; padding: 6px 12px; color: #777;
+    background: rgba(255,255,255,0.02); border: 1px solid rgba(232,185,49,0.05);
+    border-radius: 8px; padding: 6px 12px; color: var(--text-dim);
     font-size: 12px; font-weight: 500; transition: all 0.15s;
   }
-  .sub-chip:hover { color: #ccc; border-color: rgba(255,255,255,0.1); }
+  .sub-chip:hover { color: #ccc; border-color: rgba(232,185,49,0.1); }
   .sub-chip.active {
     background: rgba(96,165,250,0.1); border-color: rgba(96,165,250,0.3);
     color: #60a5fa; font-weight: 600;
@@ -314,7 +331,7 @@
 
   .suggest-actions { display: flex; gap: 6px; justify-content: flex-end; }
   .suggest-cancel {
-    background: none; color: #777; font-size: 12px; padding: 4px 10px;
+    background: none; color: var(--text-dim); font-size: 12px; padding: 4px 10px;
     border-radius: 6px; transition: color 0.15s;
   }
   .suggest-cancel:hover { color: #ccc; }

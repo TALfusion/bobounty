@@ -31,10 +31,7 @@
   <div class="lock-glow"></div>
   <div class="lock-card">
     <div class="lock-icon">
-      <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-        <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
-        <path d="M7 11V7a5 5 0 0110 0v4"/>
-      </svg>
+      <img src="/logo.png" alt="BoBounty" width="96" height="96" />
     </div>
     <h1>Welcome back</h1>
     <p class="lock-sub">Enter your password to unlock BoBounty</p>
@@ -69,7 +66,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    background: var(--bg);
+    background: #0c0c0e;
     position: relative;
   }
 
@@ -80,7 +77,7 @@
     transform: translate(-50%, -50%);
     width: 500px;
     height: 400px;
-    background: radial-gradient(ellipse, rgba(245,158,11,0.05) 0%, transparent 70%);
+    background: radial-gradient(ellipse, rgba(232,185,49,0.06) 0%, transparent 70%);
     pointer-events: none;
   }
 
@@ -89,6 +86,11 @@
     text-align: center;
     width: 360px;
     max-width: 90vw;
+    background: #1a1a1f;
+    border: 1px solid rgba(232,185,49,0.15);
+    border-radius: 20px;
+    padding: 2.5rem;
+    box-shadow: 0 0 40px rgba(232,185,49,0.06), 0 20px 60px rgba(0,0,0,0.5);
   }
 
   .lock-icon {
@@ -97,8 +99,8 @@
     justify-content: center;
     width: 64px;
     height: 64px;
-    background: rgba(245,158,11,0.08);
-    border: 1px solid rgba(245,158,11,0.15);
+    background: rgba(232,185,49,0.08);
+    border: 1px solid rgba(232,185,49,0.15);
     border-radius: 18px;
     color: var(--accent);
     margin-bottom: 20px;
@@ -109,6 +111,7 @@
     font-weight: 700;
     letter-spacing: -0.03em;
     margin-bottom: 6px;
+    color: var(--accent);
   }
 
   .lock-sub {
@@ -133,8 +136,8 @@
 
   .lock-field input {
     width: 100%;
-    background: rgba(255,255,255,0.03);
-    border: 1px solid var(--border);
+    background: var(--bg);
+    border: 1px solid rgba(232,185,49,0.08);
     border-radius: 12px;
     padding: 14px 18px;
     color: var(--text);
@@ -145,8 +148,12 @@
   }
   .lock-field input:focus {
     border-color: var(--accent);
-    box-shadow: 0 0 0 3px var(--accent-glow);
+    box-shadow: 0 0 0 3px rgba(232,185,49,0.1), 0 0 15px rgba(232,185,49,0.05);
     outline: none;
+  }
+  .lock-field input:hover {
+    border-color: rgba(232,185,49,0.15);
+    box-shadow: 0 0 12px rgba(232,185,49,0.08);
   }
   .lock-field input::placeholder {
     color: var(--text-muted);
@@ -155,19 +162,20 @@
 
   .lock-btn {
     width: 100%;
-    background: linear-gradient(135deg, var(--accent), var(--accent-dark));
-    color: #000;
+    background: var(--accent);
+    color: #0c0c0e;
     padding: 14px;
     border-radius: 12px;
     font-size: 1rem;
     font-weight: 700;
     transition: all 0.2s;
-    box-shadow: 0 4px 20px rgba(245,158,11,0.2);
+    box-shadow: 0 4px 20px rgba(232,185,49,0.2);
     margin-bottom: 16px;
+    border: none;
   }
   .lock-btn:hover:not(:disabled) {
     transform: translateY(-1px);
-    box-shadow: 0 6px 25px rgba(245,158,11,0.3);
+    box-shadow: 0 6px 25px rgba(232,185,49,0.3);
   }
   .lock-btn:disabled {
     opacity: 0.4;
@@ -179,9 +187,11 @@
     color: var(--text-muted);
     font-size: 0.78rem;
     padding: 8px;
-    transition: color 0.2s;
+    transition: all 0.2s;
+    border: none;
   }
   .lock-signout:hover {
-    color: var(--red, #ef4444);
+    color: var(--accent);
+    background: rgba(232,185,49,0.05);
   }
 </style>

@@ -153,7 +153,7 @@
   }
 
   .tool-btn:hover {
-    background: rgba(255,255,255,0.06);
+    background: rgba(232,185,49,0.06);
     color: var(--text);
   }
 
@@ -170,7 +170,7 @@
   }
 
   .preview-toggle:hover { color: var(--text); }
-  .preview-toggle.active { color: var(--accent); background: rgba(245,158,11,0.08); }
+  .preview-toggle.active { color: var(--accent); background: rgba(232,185,49,0.08); }
 
   .editor-textarea {
     width: 100%;
@@ -196,8 +196,8 @@
     overflow-y: auto;
   }
 
-  .preview :global(h2) { font-size: 20px; font-weight: 700; margin: 16px 0 8px; color: #fff; }
-  .preview :global(h3) { font-size: 17px; font-weight: 600; margin: 14px 0 6px; color: #fff; }
+  .preview :global(h2) { font-size: 20px; font-weight: 700; margin: 16px 0 8px; color: var(--text); }
+  .preview :global(h3) { font-size: 17px; font-weight: 600; margin: 14px 0 6px; color: var(--text); }
   .preview :global(h4) { font-size: 15px; font-weight: 600; margin: 12px 0 4px; color: var(--text-dim); }
   .preview :global(p) { margin-bottom: 8px; color: var(--text-dim); }
   .preview :global(strong) { color: var(--text); font-weight: 600; }
@@ -215,7 +215,7 @@
   }
   .preview :global(code) { font-family: 'JetBrains Mono', 'Fira Code', monospace; font-size: 13px; }
   .preview :global(code.inline) {
-    background: rgba(255,255,255,0.06);
+    background: rgba(232,185,49,0.06);
     padding: 2px 6px;
     border-radius: 4px;
     font-size: 12px;

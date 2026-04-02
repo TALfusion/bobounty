@@ -60,7 +60,7 @@
   function repColor(m) {
     if (m >= 2.0) return "#22c55e";
     if (m >= 1.5) return "#4ade80";
-    if (m >= 0.8) return "#f59e0b";
+    if (m >= 0.8) return "#e8b931";
     if (m >= 0.4) return "#f97316";
     return "#ef4444";
   }
@@ -68,7 +68,7 @@
   function repTier(m) {
     if (m >= 2.0) return { name: "Expert", color: "#22c55e" };
     if (m >= 1.5) return { name: "Veteran", color: "#4ade80" };
-    if (m >= 0.8) return { name: "Active", color: "#f59e0b" };
+    if (m >= 0.8) return { name: "Active", color: "#e8b931" };
     if (m >= 0.4) return { name: "Novice", color: "#f97316" };
     return { name: "New", color: "#ef4444" };
   }
@@ -507,7 +507,7 @@
           </div>
           <div class="flow-line"></div>
           <div class="flow-step">
-            <div class="flow-dot" style="--fc: #f59e0b">3</div>
+            <div class="flow-dot" style="--fc: #e8b931">3</div>
             <div class="flow-text">
               <strong>Accept & Bond</strong>
               <span>Selected evaluators accept within 4h and post 5% bond</span>
@@ -655,7 +655,7 @@
     border-radius: var(--radius-lg); padding: 20px;
   }
   .skeleton-line {
-    background: linear-gradient(90deg, rgba(255,255,255,0.03) 25%, rgba(255,255,255,0.06) 50%, rgba(255,255,255,0.03) 75%);
+    background: linear-gradient(90deg, rgba(232,185,49,0.03) 25%, rgba(232,185,49,0.06) 50%, rgba(232,185,49,0.03) 75%);
     background-size: 200% 100%;
     animation: shimmer 1.5s infinite;
     border-radius: 6px;
@@ -684,7 +684,7 @@
     border-radius: 10px; flex-shrink: 0;
   }
   .eval-icon { background: rgba(168,85,247,0.1); color: #a855f7; }
-  .earn-icon { background: rgba(245,158,11,0.1); color: #f59e0b; }
+  .earn-icon { background: rgba(232,185,49,0.1); color: #e8b931; }
   .cat-icon { background: rgba(96,165,250,0.1); color: #60a5fa; }
   .pending-icon { background: rgba(34,197,94,0.1); color: #22c55e; }
 
@@ -744,7 +744,7 @@
   .step-num {
     position: absolute; top: -4px; right: -4px;
     width: 16px; height: 16px;
-    background: #a855f7; color: #fff;
+    background: #a855f7; color: var(--text);
     font-size: 0.6rem; font-weight: 700;
     border-radius: 50%;
     display: flex; align-items: center; justify-content: center;
@@ -775,7 +775,7 @@
     background: var(--bg-card); border: 1px solid var(--border);
     border-radius: var(--radius-lg); padding: 16px; transition: var(--transition);
   }
-  .cat-card:hover { border-color: rgba(255,255,255,0.08); }
+  .cat-card:hover { border-color: rgba(232,185,49,0.08); }
 
   .cat-top { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
 
@@ -802,7 +802,7 @@
 
   .meter-track {
     position: relative; height: 6px;
-    background: rgba(255,255,255,0.04); border-radius: 3px; overflow: hidden;
+    background: rgba(232,185,49,0.04); border-radius: 3px; overflow: hidden;
   }
 
   .meter-fill {
@@ -816,7 +816,7 @@
   }
   .meter-markers span {
     width: 1px; height: 100%;
-    background: rgba(255,255,255,0.08);
+    background: rgba(232,185,49,0.08);
   }
 
   .meter-labels {
@@ -839,9 +839,9 @@
 
   .reg-chip {
     display: flex; align-items: center; gap: 6px;
-    background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08);
+    background: rgba(232,185,49,0.03); border: 1px solid rgba(232,185,49,0.08);
     border-radius: 999px; padding: 7px 14px;
-    color: #888; font-size: 0.8rem; font-weight: 500;
+    color: var(--text-dim); font-size: 0.8rem; font-weight: 500;
     transition: var(--transition); text-transform: capitalize;
   }
   .reg-chip:hover { color: #ccc; border-color: rgba(255,255,255,0.15); }
@@ -853,7 +853,7 @@
   .reg-row { display: flex; gap: 8px; }
 
   .reg-input {
-    flex: 1; background: rgba(255,255,255,0.03);
+    flex: 1; background: rgba(232,185,49,0.03);
     border: 1px solid var(--border); border-radius: 10px;
     padding: 10px 14px; color: var(--text);
     font-size: 0.85rem; transition: var(--transition);
@@ -881,7 +881,7 @@
   .empty-icon-wrap {
     display: inline-flex; align-items: center; justify-content: center;
     width: 56px; height: 56px; border-radius: 16px;
-    background: rgba(255,255,255,0.03); color: var(--text-muted);
+    background: rgba(232,185,49,0.03); color: var(--text-muted);
     margin-bottom: 14px;
   }
   .empty-state h3 { font-size: 0.95rem; font-weight: 600; margin-bottom: 6px; }
@@ -895,13 +895,13 @@
     border-radius: var(--radius-lg); overflow: hidden;
     transition: var(--transition);
   }
-  .p-card:hover { border-color: rgba(255,255,255,0.08); }
+  .p-card:hover { border-color: rgba(232,185,49,0.08); }
   .p-card.urgent { border-color: rgba(239,68,68,0.2); }
-  .p-card.warning { border-color: rgba(245,158,11,0.2); }
+  .p-card.warning { border-color: rgba(232,185,49,0.2); }
 
   .p-urgency-bar { height: 3px; background: transparent; }
   .p-urgency-bar.urgent { background: linear-gradient(90deg, #ef4444, #f87171); }
-  .p-urgency-bar.warning { background: linear-gradient(90deg, #f59e0b, #fbbf24); }
+  .p-urgency-bar.warning { background: linear-gradient(90deg, #e8b931, #f0c840); }
 
   .p-body { padding: 16px 18px; }
 
@@ -921,7 +921,7 @@
     font-size: 0.75rem; font-weight: 600; color: var(--text-dim);
   }
   .p-timer.urgent { color: #f87171; }
-  .p-timer.warning { color: #fbbf24; }
+  .p-timer.warning { color: #f0c840; }
 
   .p-desc {
     font-size: 0.84rem; color: var(--text-dim); line-height: 1.5;
@@ -935,7 +935,7 @@
 
   .p-cat {
     font-size: 0.72rem; color: var(--text-muted);
-    background: rgba(255,255,255,0.04); padding: 3px 10px;
+    background: rgba(232,185,49,0.04); padding: 3px 10px;
     border-radius: 8px; text-transform: capitalize;
   }
   .p-amount { font-size: 0.8rem; font-weight: 600; color: var(--accent); }
@@ -955,7 +955,7 @@
   .act-btn.primary:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 4px 16px rgba(168,85,247,0.3); }
   .act-btn.primary:disabled { opacity: 0.6; cursor: not-allowed; }
   .act-btn.secondary {
-    background: rgba(255,255,255,0.04); border: 1px solid var(--border); color: var(--text-dim);
+    background: rgba(232,185,49,0.04); border: 1px solid var(--border); color: var(--text-dim);
   }
   .act-btn.secondary:hover { background: rgba(255,255,255,0.07); color: var(--text); }
 
@@ -995,7 +995,7 @@
     border-radius: var(--radius); padding: 14px 16px;
     text-align: left; width: 100%; transition: var(--transition);
   }
-  .faq-item:hover { border-color: rgba(255,255,255,0.08); }
+  .faq-item:hover { border-color: rgba(232,185,49,0.08); }
 
   .faq-head {
     display: flex; align-items: center; gap: 10px;

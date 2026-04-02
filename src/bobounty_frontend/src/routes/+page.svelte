@@ -1,9 +1,11 @@
 <script>
   import "../index.scss";
   import { backend } from "$lib/canisters";
-  import { initAuth, isAuthenticated, isUnlocked, hasSavedSession, needsPasswordSetup, setSessionPassword, saveEncryptedMnemonic, actor, principal as authPrincipal, logout } from "$lib/auth.js";
-  import { icpPrice, icpPriceChange, fetchICPPrice } from "$lib/utils.js";
+  import { initAuth, isAuthenticated, isUnlocked, hasSavedSession, needsPasswordSetup, setSessionPassword, saveEncryptedMnemonic, actor, principal as authPrincipal, logout, verifySessionPassword, isPasswordSet, reauthenticate, authMethod as authMethodStore } from "$lib/auth.js";
+  import { tokenPrices, tokenPriceChanges, fetchTokenPrices, tokenAmountToFiat } from "$lib/utils.js";
   import { balance, balanceLoading, refreshBalance, formatBalance } from "$lib/wallet.js";
+  import Toast from "$lib/Toast.svelte";
+  import { toastSuccess, toastError } from "$lib/toast.svelte.js";
   import LockScreen from "$lib/LockScreen.svelte";
   import BountyList from "$lib/BountyList.svelte";
   import CreateBounty from "$lib/CreateBounty.svelte";
@@ -36,7 +38,7 @@
     if (!hash || hash === '') return { view: 'list' };
     const parts = hash.split('/');
     if (parts[0] === 'bounty' && parts[1]) return { view: 'detail', bountyId: Number(parts[1]) };
-    const validViews = ['create', 'auth', 'profile', 'admin', 'evaluator', 'eval-dashboard', 'privacy', 'terms'];
+    const validViews = ['create', 'auth', 'profile', 'admin', 'evaluator', 'eval-dashboard', 'privacy', 'terms', 'how-it-works'];
     if (validViews.includes(parts[0])) return { view: parts[0] };
     return { view: 'list' };
   }
@@ -103,10 +105,11 @@
   let balLoading = $state(false);
   let showTopUp = $state(false);
   let depositAddr = $state("");
-  let depositCopied = $state(false);
 
   isAuthenticated.subscribe(v => { loggedIn = v; });
   authPrincipal.subscribe(v => { currentPrincipal = v; });
+  let currentAuthMethod = $state(null);
+  authMethodStore.subscribe(v => { currentAuthMethod = v; });
   actor.subscribe(v => { authedBackend = v; });
   isUnlocked.subscribe(v => { unlocked = v; });
   hasSavedSession.subscribe(v => { hasSaved = v; });
@@ -127,30 +130,86 @@
 
   async function openTopUp() {
     showTopUp = true;
-    depositCopied = false;
     if (!depositAddr && authedBackend) {
       try { depositAddr = await authedBackend.get_deposit_address(); } catch {}
     }
-    refreshBalance();
+    refreshBalance('ICP', authedBackend);
   }
 
   function copyDeposit() {
     navigator.clipboard.writeText(depositAddr);
-    depositCopied = true;
-    setTimeout(() => depositCopied = false, 2000);
+    toastSuccess('Copied!');
+  }
+
+  let withdrawing = $state(false);
+  let showWithdrawConfirm = $state(false);
+  let withdrawPwd = $state("");
+  let withdrawPwdError = $state("");
+  let withdrawVerifying = $state(false);
+
+  async function requestWithdraw() {
+    const method = currentAuthMethod;
+    if (method === 'ii' || method === 'nfid') {
+      // Re-authenticate via Internet Identity
+      withdrawVerifying = true;
+      try {
+        const ok = await reauthenticate();
+        if (ok) {
+          executeWithdraw();
+        } else {
+          toastError('Identity verification failed');
+        }
+      } catch {
+        toastError('Verification cancelled');
+      }
+      withdrawVerifying = false;
+    } else if (method === 'mnemonic' && isPasswordSet()) {
+      // Password confirmation for mnemonic users
+      withdrawPwd = "";
+      withdrawPwdError = "";
+      showWithdrawConfirm = true;
+    } else {
+      // Dev mode or no password set
+      executeWithdraw();
+    }
+  }
+
+  async function confirmWithdraw() {
+    withdrawPwdError = "";
+    const ok = await verifySessionPassword(withdrawPwd);
+    if (!ok) { withdrawPwdError = "Wrong password"; return; }
+    showWithdrawConfirm = false;
+    executeWithdraw();
+  }
+
+  async function executeWithdraw() {
+    if (!authedBackend) return;
+    withdrawing = true;
+    try {
+      await authedBackend.withdraw("ICP");
+      toastSuccess('Withdrawn to your main account!');
+      refreshBalance('ICP', authedBackend);
+    } catch (e) {
+      const msg = (e.message || String(e)).replace(/.*message: '?/, '').replace(/'?\s*$/, '');
+      toastError(msg.slice(0, 80));
+    }
+    withdrawing = false;
   }
 
   $effect(() => { initAuth(); });
 
-  // ── ICP Price ──
-  let price = $state(null);
-  let priceChange = $state(null);
-  icpPrice.subscribe(v => price = v);
-  icpPriceChange.subscribe(v => priceChange = v);
+  // ── Token Prices ──
+  let prices = $state({});
+  let priceChanges = $state({});
+  tokenPrices.subscribe(v => prices = v);
+  tokenPriceChanges.subscribe(v => priceChanges = v);
+
+  let price = $derived(prices?.ICP ?? null);
+  let priceChange = $derived(priceChanges?.ICP ?? null);
 
   $effect(() => {
-    fetchICPPrice();
-    const interval = setInterval(fetchICPPrice, 60_000);
+    fetchTokenPrices();
+    const interval = setInterval(fetchTokenPrices, 60_000);
     return () => clearInterval(interval);
   });
 
@@ -269,6 +328,11 @@
     else if (sortBy === "oldest") result.sort((a, b) => Number(a.created_at) - Number(b.created_at));
     else if (sortBy === "amount_high") result.sort((a, b) => Number(b.amount) - Number(a.amount));
     else if (sortBy === "amount_low") result.sort((a, b) => Number(a.amount) - Number(b.amount));
+    else if (sortBy === "ending_soon") {
+      const now = Date.now();
+      result = result.filter(b => { const dl = Number(b.deadline); return dl > 0 && dl / 1e6 > now; });
+      result.sort((a, b) => Number(a.deadline) - Number(b.deadline));
+    }
 
     return result;
   });
@@ -302,6 +366,8 @@
   function goToPage(p) {
     lockHeight();
     currentPage = p;
+    // Scroll the bounty list into view
+    browseMainEl?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   let activeFilterCount = $derived(
@@ -354,7 +420,7 @@
   <nav class="topbar">
     <div class="topbar-left">
       <button class="logo" onclick={() => goBack()}>
-        <span class="logo-icon">B</span>
+        <img class="logo-icon" src="/logo.png" alt="" />
         <span>BoBounty</span>
       </button>
     </div>
@@ -373,7 +439,12 @@
       {#if loggedIn}
         <div class="wallet-pill" onclick={openTopUp}>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4z"/></svg>
-          <span class="wallet-bal" class:loading={balLoading}>{formatBalance(userBalance)} ICP</span>
+          <span class="wallet-bal" class:loading={balLoading}>
+            {formatBalance(userBalance)} ICP
+            {#if userBalance != null && tokenAmountToFiat(userBalance, 'ICP', prices) != null}
+              <span class="wallet-fiat">{tokenAmountToFiat(userBalance, 'ICP', prices)}</span>
+            {/if}
+          </span>
           <span class="wallet-topup">Top Up</span>
         </div>
       {/if}
@@ -396,7 +467,11 @@
     </div>
   </nav>
 
+  <Toast />
+
   <main class="content">
+    {#key view}
+    <div class="view-transition">
     {#if view === "evaluator"}
       <EvaluatorLanding backend={activeBackend} principal={currentPrincipal} onback={() => { checkEvaluatorStatus(); goBack(); }} ongotodashboard={() => { checkEvaluatorStatus(); navigateTo("eval-dashboard"); }} />
     {:else if view === "eval-dashboard"}
@@ -413,6 +488,8 @@
       <LegalPage type="privacy" onback={() => goBack()} />
     {:else if view === "terms"}
       <LegalPage type="terms" onback={() => goBack()} />
+    {:else if view === "how-it-works"}
+      <LegalPage type="how-it-works" onback={() => goBack()} />
     {:else if view === "detail" && selectedBounty}
       <BountyDetail bounty={selectedBounty} backend={activeBackend} principal={currentPrincipal} onback={() => goBack()} />
     {:else}
@@ -472,6 +549,7 @@
               <option value="oldest">Oldest first</option>
               <option value="amount_high">Amount: high → low</option>
               <option value="amount_low">Amount: low → high</option>
+              <option value="ending_soon">Ending soon</option>
             </select>
           </div>
 
@@ -486,7 +564,26 @@
         <!-- Bounty list -->
         <div class="browse-main" bind:this={browseMainEl}>
           {#if loading}
-            <div class="empty">Loading...</div>
+            <div class="skeleton-grid">
+              {#each Array(6) as _}
+                <div class="skeleton-card">
+                  <div class="sk-header">
+                    <div class="skeleton-line xs" style="width:60px"></div>
+                    <div class="skeleton-line sm" style="width:80px"></div>
+                  </div>
+                  <div class="skeleton-line lg" style="width:75%"></div>
+                  <div class="skeleton-line sm" style="width:55%;margin-top:8px"></div>
+                  <div class="sk-tags">
+                    <div class="skeleton-line xs" style="width:60px;border-radius:999px"></div>
+                    <div class="skeleton-line xs" style="width:50px;border-radius:999px"></div>
+                  </div>
+                  <div class="sk-footer">
+                    <div class="skeleton-line xs" style="width:100px"></div>
+                    <div class="skeleton-line xs" style="width:70px"></div>
+                  </div>
+                </div>
+              {/each}
+            </div>
           {:else if filtered.length === 0}
             <div class="empty">No bounties found.</div>
           {:else}
@@ -520,6 +617,8 @@
         </div>
       </div>
     {/if}
+    </div>
+    {/key}
   </main>
 
   <Footer onnavigate={(v) => { navigateTo(v); }} />
@@ -539,8 +638,13 @@
 
         <div class="topup-balance">
           <span class="topup-bal-label">Current Balance</span>
-          <span class="topup-bal-value">{formatBalance(userBalance)} ICP</span>
-          <button class="topup-refresh" onclick={refreshBalance} disabled={balLoading}>
+          <span class="topup-bal-value">
+            {formatBalance(userBalance)} ICP
+            {#if userBalance != null && tokenAmountToFiat(userBalance, 'ICP', prices) != null}
+              <span class="topup-bal-fiat">{tokenAmountToFiat(userBalance, 'ICP', prices)}</span>
+            {/if}
+          </span>
+          <button class="topup-refresh" onclick={() => refreshBalance('ICP', authedBackend)} disabled={balLoading}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class:spinning={balLoading}><path d="M21 2v6h-6"/><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M3 22v-6h6"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/></svg>
           </button>
         </div>
@@ -551,9 +655,23 @@
           <div class="topup-addr">
             <code>{depositAddr || '...'}</code>
             <button class="topup-copy" onclick={copyDeposit} disabled={!depositAddr}>
-              {depositCopied ? 'Copied!' : 'Copy'}
+              Copy
             </button>
           </div>
+        </div>
+
+        <div class="topup-section">
+          <span class="topup-label">Withdraw</span>
+          <p class="topup-hint">Withdraw all funds from your deposit address back to your main wallet.</p>
+          <button class="withdraw-btn" onclick={requestWithdraw} disabled={withdrawing || withdrawVerifying || !userBalance || userBalance <= 0}>
+            {#if withdrawVerifying}
+              Verifying identity...
+            {:else if withdrawing}
+              Withdrawing...
+            {:else}
+              Withdraw {userBalance > 0 ? formatBalance(userBalance) + ' ICP' : ''}
+            {/if}
+          </button>
         </div>
 
         <div class="topup-info">
@@ -564,6 +682,36 @@
     </div>
   {/if}
 </div>
+{/if}
+
+{#if showWithdrawConfirm}
+  <div class="topup-overlay" onclick={() => showWithdrawConfirm = false}>
+    <div class="topup-modal withdraw-confirm" onclick={(e) => e.stopPropagation()}>
+      <div class="topup-header">
+        <h2>Confirm Withdraw</h2>
+        <button class="topup-close" onclick={() => showWithdrawConfirm = false}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <p class="withdraw-desc">Enter your session password to confirm the withdrawal.</p>
+      <form onsubmit={(e) => { e.preventDefault(); confirmWithdraw(); }}>
+        <input
+          class="withdraw-input"
+          type="password"
+          placeholder="Session password"
+          bind:value={withdrawPwd}
+          autofocus
+        />
+        {#if withdrawPwdError}
+          <span class="withdraw-error">{withdrawPwdError}</span>
+        {/if}
+        <div class="withdraw-actions">
+          <button type="button" class="withdraw-cancel" onclick={() => showWithdrawConfirm = false}>Cancel</button>
+          <button type="submit" class="withdraw-submit" disabled={!withdrawPwd}>Confirm</button>
+        </div>
+      </form>
+    </div>
+  </div>
 {/if}
 
 {#if showPwdSetup && loggedIn}
@@ -596,28 +744,29 @@
 <style>
   /* Password setup modal */
   .pwd-overlay {
-    position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 1000;
+    position: fixed; inset: 0; background: rgba(0,0,0,0.8); z-index: 1000;
     display: flex; align-items: center; justify-content: center;
-    backdrop-filter: blur(4px);
+    backdrop-filter: blur(8px);
   }
   .pwd-modal {
-    background: var(--bg-card); border: 1px solid var(--border); border-radius: 20px;
+    background: var(--bg-card); border: 1px solid rgba(232,185,49,0.15); border-radius: var(--radius-xl);
     padding: 2rem; width: 380px; max-width: 90%;
+    box-shadow: 0 0 40px rgba(232,185,49,0.06), 0 20px 60px rgba(0,0,0,0.5);
   }
-  .pwd-modal h2 { font-size: 1.3rem; font-weight: 700; margin-bottom: 0.5rem; text-align: center; }
-  .pwd-desc { font-size: 0.85rem; color: #777; text-align: center; margin-bottom: 1.5rem; line-height: 1.5; }
+  .pwd-modal h2 { font-size: 1.3rem; font-weight: 700; margin-bottom: 0.5rem; text-align: center; color: var(--accent); }
+  .pwd-desc { font-size: 0.85rem; color: var(--text-dim); text-align: center; margin-bottom: 1.5rem; line-height: 1.5; }
   .pwd-field { display: flex; flex-direction: column; gap: 0.3rem; margin-bottom: 1rem; }
-  .pwd-field label { font-size: 0.82rem; color: #888; font-weight: 500; }
+  .pwd-field label { font-size: 0.82rem; color: var(--text-dim); font-weight: 500; }
   .pwd-field input {
-    padding: 0.7rem 1rem; background: rgba(255,255,255,0.03); border: 1px solid var(--border);
-    border-radius: 10px; color: var(--text); font-size: 0.95rem; font-family: inherit;
+    padding: 0.7rem 1rem; background: var(--bg); border: 1px solid rgba(232,185,49,0.1);
+    border-radius: var(--radius); color: var(--text); font-size: 0.95rem; font-family: inherit;
   }
-  .pwd-field input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(245,158,11,0.08); }
-  .pwd-hint { font-size: 0.72rem; color: #555; line-height: 1.4; margin-top: 2px; }
+  .pwd-field input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(232,185,49,0.1), 0 0 15px rgba(232,185,49,0.05); }
+  .pwd-hint { font-size: 0.72rem; color: var(--text-muted); line-height: 1.4; margin-top: 2px; }
   .pwd-error {
     color: #f87171; font-size: 0.85rem; padding: 0.5rem 0.75rem;
     background: rgba(248,113,113,0.08); border: 1px solid rgba(248,113,113,0.15);
-    border-radius: 8px; margin-bottom: 0.75rem;
+    border-radius: var(--radius); margin-bottom: 0.75rem;
   }
   .pwd-submit { width: 100%; padding: 0.75rem; font-size: 0.95rem; margin-top: 0.5rem; }
 
@@ -633,11 +782,11 @@
     align-items: center;
     justify-content: space-between;
     padding: 0 2rem;
-    height: 56px;
-    border-bottom: 1px solid var(--border);
-    background: rgba(19, 20, 28, 0.85);
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
+    height: 58px;
+    border-bottom: 1px solid rgba(232,185,49,0.08);
+    background: rgba(12, 12, 14, 0.92);
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
     position: sticky;
     top: 0;
     z-index: 100;
@@ -650,45 +799,38 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    background: rgba(255,255,255,0.04);
-    border: 1px solid rgba(255,255,255,0.08);
+    background: rgba(232,185,49,0.04);
+    border: 1px solid rgba(232,185,49,0.1);
     border-radius: 999px;
     padding: 5px 12px;
     margin-right: 6px;
     font-size: 13px;
     font-weight: 600;
   }
-  .ticker-label { color: var(--text-muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+  .ticker-label { color: var(--accent); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; font-weight: 700; }
   .ticker-price { color: #fff; }
   .ticker-change { font-size: 12px; font-weight: 700; }
-  .ticker-change.up { color: var(--green, #22c55e); }
-  .ticker-change.down { color: var(--red, #ef4444); }
+  .ticker-change.up { color: var(--green); }
+  .ticker-change.down { color: var(--red); }
 
   .logo {
     background: none;
     color: #fff;
-    font-size: 1.05rem;
+    font-size: 1.1rem;
     font-weight: 700;
     letter-spacing: -0.02em;
     display: flex;
     align-items: center;
     gap: 10px;
-    transition: opacity 0.2s;
+    transition: all 0.2s;
   }
-  .logo:hover { opacity: 0.8; }
+  .logo:hover { opacity: 0.85; }
 
   .logo-icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 30px;
-    height: 30px;
-    background: linear-gradient(135deg, var(--accent), var(--accent-dark));
-    color: #fff;
-    border-radius: 8px;
-    font-size: 14px;
-    font-weight: 800;
-    box-shadow: 0 2px 8px var(--accent-glow);
+    width: 40px;
+    height: 40px;
+    border-radius: 6px;
+    object-fit: contain;
   }
 
   /* ── Content ── */
@@ -706,7 +848,7 @@
   .content:has(.admin) { max-width: 1160px; }
 
   .admin-btn {
-    border-color: rgba(245,158,11,0.2) !important;
+    border: 1px solid rgba(232,185,49,0.2) !important;
     color: var(--accent) !important;
     font-size: 0.82rem;
   }
@@ -722,7 +864,7 @@
   .list-header h1 {
     font-size: 1.5rem;
     font-weight: 700;
-    color: #fff;
+    color: var(--accent);
     letter-spacing: -0.03em;
   }
 
@@ -748,14 +890,15 @@
     width: 220px;
     flex-shrink: 0;
     position: sticky;
-    top: 72px;
+    top: 74px;
     display: flex;
     flex-direction: column;
     gap: 0.15rem;
     background: var(--bg-card);
-    border: 1px solid var(--border);
+    border: 1px solid rgba(232,185,49,0.08);
     border-radius: var(--radius-lg);
     padding: 1rem;
+    box-shadow: var(--gold-glow);
   }
 
   .sf-section { margin-bottom: 0.75rem; }
@@ -763,26 +906,27 @@
   .sf-label {
     display: block;
     font-size: 0.68rem;
-    font-weight: 600;
-    color: #555;
+    font-weight: 700;
+    color: var(--accent);
     text-transform: uppercase;
-    letter-spacing: 0.06em;
+    letter-spacing: 0.08em;
     margin-bottom: 0.4rem;
+    opacity: 0.6;
   }
 
   .sf-input {
     width: 100%;
-    background: rgba(255,255,255,0.03);
-    border: 1px solid var(--border);
-    border-radius: 8px;
+    background: var(--bg);
+    border: 1px solid rgba(232,185,49,0.08);
+    border-radius: var(--radius);
     padding: 0.5rem 0.7rem;
     color: var(--text);
     font-size: 0.82rem;
     transition: var(--transition);
   }
   .sf-input:focus {
-    border-color: var(--accent-light);
-    box-shadow: 0 0 0 3px rgba(245,158,11,0.08);
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(232,185,49,0.08), 0 0 12px rgba(232,185,49,0.05);
   }
   .sf-input::placeholder { color: var(--text-muted); }
   .sf-input.sm { width: 100%; }
@@ -794,16 +938,16 @@
 
   .sf-select {
     width: 100%;
-    background: rgba(255,255,255,0.03);
-    border: 1px solid var(--border);
-    border-radius: 8px;
+    background: var(--bg);
+    border: 1px solid rgba(232,185,49,0.08);
+    border-radius: var(--radius);
     padding: 0.5rem 0.7rem;
     color: var(--text);
     font-size: 0.82rem;
     transition: var(--transition);
     cursor: pointer;
   }
-  .sf-select:focus { border-color: var(--accent-light); }
+  .sf-select:focus { border-color: var(--accent); }
   .sf-select option { background: var(--bg-card); color: var(--text); }
 
   .sf-chips {
@@ -813,21 +957,21 @@
   }
 
   .sf-chip {
-    background: rgba(255,255,255,0.03);
-    border: 1px solid rgba(255,255,255,0.06);
+    background: rgba(232,185,49,0.04);
+    border: 1px solid rgba(232,185,49,0.08);
     border-radius: 999px;
     padding: 0.3rem 0.65rem;
-    color: #777;
+    color: var(--text-dim);
     font-size: 0.72rem;
     font-weight: 500;
     transition: var(--transition);
   }
-  .sf-chip:hover { color: #ccc; border-color: rgba(255,255,255,0.12); }
+  .sf-chip:hover { color: var(--text); border-color: rgba(232,185,49,0.2); }
   .sf-chip.active {
-    background: rgba(245,158,11,0.12);
+    background: rgba(232,185,49,0.12);
     border-color: var(--accent);
-    color: var(--accent-light);
-    font-weight: 600;
+    color: var(--accent);
+    font-weight: 700;
   }
 
   .sf-range {
@@ -835,7 +979,7 @@
     align-items: center;
     gap: 0.4rem;
   }
-  .sf-dash { color: #444; font-size: 0.8rem; }
+  .sf-dash { color: var(--text-muted); font-size: 0.8rem; }
 
   .reset-btn {
     display: flex;
@@ -847,7 +991,7 @@
     font-size: 0.78rem;
     font-weight: 500;
     padding: 0.45rem 0.7rem;
-    border-radius: 8px;
+    border-radius: var(--radius);
     transition: var(--transition);
     width: 100%;
   }
@@ -857,127 +1001,131 @@
 
   .results-count {
     font-size: 0.78rem;
-    color: #555;
+    color: var(--text-muted);
     margin-bottom: 0.5rem;
   }
 
   /* ── Empty state ── */
   .empty {
     text-align: center;
-    color: #777;
+    color: var(--text-dim);
     padding: 5rem 1.5rem;
     font-size: 0.95rem;
     background: var(--bg-card);
     border-radius: var(--radius-lg);
-    border: 1px solid var(--border);
+    border: 1px solid rgba(232,185,49,0.08);
   }
 
   /* ── Global buttons ── */
   :global(.btn-primary) {
-    background: linear-gradient(135deg, var(--accent), var(--accent-dark));
-    color: white;
+    background: var(--accent);
+    color: #0c0c0e;
     padding: 0.55rem 1.3rem;
     border-radius: var(--radius);
     font-size: 0.875rem;
-    font-weight: 600;
+    font-weight: 700;
     transition: var(--transition);
-    box-shadow: 0 2px 10px rgba(245,158,11,0.25);
+    box-shadow: 0 0 16px rgba(232,185,49,0.2);
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
   }
   :global(.btn-primary:hover:not(:disabled)) {
-    transform: translateY(-2px);
-    box-shadow: 0 6px 20px rgba(245,158,11,0.4);
+    background: var(--accent-light);
+    box-shadow: 0 0 24px rgba(232,185,49,0.35);
+    transform: translateY(-1px);
   }
-  :global(.btn-primary:disabled) { opacity: 0.5; cursor: not-allowed; transform: none !important; }
+  :global(.btn-primary:disabled) { opacity: 0.4; cursor: not-allowed; transform: none !important; }
 
   :global(.btn-ghost) {
     background: transparent;
-    color: #888;
+    color: var(--text-dim);
     padding: 0.5rem 0.85rem;
-    border-radius: 8px;
+    border-radius: var(--radius);
     font-size: 0.875rem;
     font-weight: 500;
-    border: none;
+    border: 1px solid transparent;
     transition: var(--transition);
   }
-  :global(.btn-ghost:hover) { color: #fff; background: rgba(255,255,255,0.05); }
+  :global(.btn-ghost:hover) { color: var(--accent); background: rgba(232,185,49,0.05); border-color: rgba(232,185,49,0.1); }
 
   :global(.btn-danger) {
-    background: linear-gradient(135deg, var(--red), #dc2626);
+    background: var(--red);
     color: white;
     padding: 0.55rem 1.3rem;
     border-radius: var(--radius);
     font-size: 0.875rem;
     font-weight: 600;
     transition: var(--transition);
-    box-shadow: 0 2px 10px rgba(239,68,68,0.2);
+    box-shadow: 0 0 12px rgba(239,68,68,0.2);
   }
   :global(.btn-danger:hover:not(:disabled)) {
-    transform: translateY(-2px);
-    box-shadow: 0 6px 20px rgba(239,68,68,0.35);
+    transform: translateY(-1px);
+    box-shadow: 0 0 20px rgba(239,68,68,0.35);
   }
 
   /* ── Evaluator button ── */
   .btn-eval {
     background: transparent;
-    color: #888;
+    color: var(--text-dim);
     padding: 0.5rem 0.85rem;
-    border-radius: 8px;
+    border-radius: var(--radius);
     font-size: 0.875rem;
     font-weight: 500;
-    border: none;
+    border: 1px solid transparent;
     transition: var(--transition);
   }
-  .btn-eval:hover { color: #fff; background: rgba(255,255,255,0.05); }
+  .btn-eval:hover { color: var(--accent); background: rgba(232,185,49,0.05); }
 
   /* ── Wallet pill ── */
   .wallet-pill {
     display: flex;
     align-items: center;
     gap: 6px;
-    background: rgba(255,255,255,0.04);
-    border: 1px solid var(--border);
+    background: rgba(232,185,49,0.04);
+    border: 1px solid rgba(232,185,49,0.12);
     border-radius: 999px;
     padding: 5px 6px 5px 12px;
     cursor: pointer;
     transition: var(--transition);
     color: var(--text-dim);
   }
-  .wallet-pill:hover { border-color: rgba(245,158,11,0.3); background: rgba(255,255,255,0.06); }
+  .wallet-pill:hover { border-color: rgba(232,185,49,0.3); background: rgba(232,185,49,0.08); box-shadow: 0 0 12px rgba(232,185,49,0.08); }
   .wallet-bal { font-size: 0.82rem; font-weight: 600; color: var(--text); }
   .wallet-bal.loading { opacity: 0.5; }
+  .wallet-fiat { font-size: 0.68rem; font-weight: 500; color: var(--text-muted); margin-left: 2px; }
   .wallet-topup {
-    font-size: 0.72rem; font-weight: 600; color: var(--accent);
-    background: rgba(245,158,11,0.12); border-radius: 999px;
+    font-size: 0.72rem; font-weight: 700; color: #0c0c0e;
+    background: var(--accent); border-radius: 999px;
     padding: 3px 10px;
   }
 
   /* ── Top Up modal ── */
   .topup-overlay {
-    position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 1000;
+    position: fixed; inset: 0; background: rgba(0,0,0,0.8); z-index: 1000;
     display: flex; align-items: center; justify-content: center;
-    backdrop-filter: blur(4px);
+    backdrop-filter: blur(8px);
   }
   .topup-modal {
-    background: var(--bg-card); border: 1px solid var(--border); border-radius: 20px;
+    background: var(--bg-card); border: 1px solid rgba(232,185,49,0.15); border-radius: var(--radius-xl);
     padding: 1.75rem; width: 420px; max-width: 92%;
+    box-shadow: 0 0 40px rgba(232,185,49,0.06), 0 20px 60px rgba(0,0,0,0.5);
   }
   .topup-header {
     display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem;
   }
-  .topup-header h2 { font-size: 1.15rem; font-weight: 700; }
-  .topup-close { background: none; color: #777; padding: 4px; border-radius: 8px; transition: color 0.15s; }
-  .topup-close:hover { color: #fff; }
+  .topup-header h2 { font-size: 1.15rem; font-weight: 700; color: var(--accent); }
+  .topup-close { background: none; color: var(--text-muted); padding: 4px; border-radius: var(--radius); transition: color 0.15s; }
+  .topup-close:hover { color: var(--accent); }
 
   .topup-balance {
     display: flex; align-items: center; gap: 10px;
-    background: rgba(255,255,255,0.03); border: 1px solid var(--border);
+    background: var(--bg); border: 1px solid rgba(232,185,49,0.1);
     border-radius: var(--radius); padding: 16px; margin-bottom: 1.25rem;
   }
   .topup-bal-label { font-size: 0.78rem; color: var(--text-muted); }
-  .topup-bal-value { font-size: 1.3rem; font-weight: 700; color: var(--accent-light); margin-left: auto; }
+  .topup-bal-value { font-size: 1.3rem; font-weight: 700; color: var(--accent); margin-left: auto; }
+  .topup-bal-fiat { display: block; font-size: 0.78rem; font-weight: 500; color: var(--text-muted); text-align: right; margin-top: 2px; }
   .topup-refresh {
     background: none; color: var(--text-muted); padding: 4px; border-radius: 6px; transition: color 0.15s;
   }
@@ -987,13 +1135,14 @@
 
   .topup-section { margin-bottom: 1rem; }
   .topup-label {
-    display: block; font-size: 0.72rem; font-weight: 600; color: var(--text-muted);
-    text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 0.3rem;
+    display: block; font-size: 0.72rem; font-weight: 700; color: var(--accent);
+    text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 0.3rem;
+    opacity: 0.6;
   }
   .topup-hint { font-size: 0.8rem; color: var(--text-dim); margin-bottom: 0.6rem; }
   .topup-addr {
     display: flex; align-items: center; gap: 8px;
-    background: rgba(0,0,0,0.3); border: 1px solid var(--border);
+    background: var(--bg); border: 1px solid rgba(232,185,49,0.1);
     border-radius: var(--radius); padding: 10px 12px;
   }
   .topup-addr code {
@@ -1001,19 +1150,51 @@
     font-family: 'SF Mono', 'Fira Code', monospace;
   }
   .topup-copy {
-    flex-shrink: 0; font-size: 0.75rem; font-weight: 600;
-    background: rgba(245,158,11,0.12); color: var(--accent);
+    flex-shrink: 0; font-size: 0.75rem; font-weight: 700;
+    background: var(--accent); color: #0c0c0e;
     border-radius: 6px; padding: 4px 12px; transition: var(--transition);
   }
-  .topup-copy:hover:not(:disabled) { background: rgba(245,158,11,0.2); }
+  .topup-copy:hover:not(:disabled) { background: var(--accent-light); box-shadow: 0 0 10px rgba(232,185,49,0.2); }
+
+  .withdraw-btn {
+    width: 100%; padding: 10px 16px;
+    background: rgba(239,68,68,0.08); border: 1px solid rgba(239,68,68,0.2);
+    border-radius: 8px; color: #f87171;
+    font-size: 13px; font-weight: 600;
+    cursor: pointer; transition: all 0.15s;
+  }
+  .withdraw-btn:hover:not(:disabled) { background: rgba(239,68,68,0.15); border-color: rgba(239,68,68,0.35); }
+  .withdraw-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .withdraw-confirm { max-width: 380px; }
+  .withdraw-desc { font-size: 13px; color: var(--text-dim); margin-bottom: 16px; }
+  .withdraw-input {
+    width: 100%; padding: 10px 14px;
+    background: var(--bg-input); border: 1px solid var(--border);
+    border-radius: 8px; color: var(--text); font-size: 14px;
+  }
+  .withdraw-input:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px rgba(232,185,49,0.1); }
+  .withdraw-error { display: block; font-size: 12px; color: var(--red); margin-top: 6px; }
+  .withdraw-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+  .withdraw-cancel {
+    padding: 8px 16px; background: none; border: 1px solid var(--border);
+    border-radius: 8px; color: var(--text-dim); font-size: 13px; cursor: pointer;
+  }
+  .withdraw-cancel:hover { border-color: var(--border-hover); color: var(--text); }
+  .withdraw-submit {
+    padding: 8px 20px; background: var(--accent); border: none;
+    border-radius: 8px; color: #000; font-size: 13px; font-weight: 600; cursor: pointer;
+  }
+  .withdraw-submit:hover { background: var(--accent-light); }
+  .withdraw-submit:disabled { opacity: 0.4; cursor: not-allowed; }
 
   .topup-info {
     display: flex; align-items: flex-start; gap: 8px;
-    font-size: 0.78rem; color: var(--text-muted); line-height: 1.5;
-    background: rgba(96,165,250,0.06); border: 1px solid rgba(96,165,250,0.12);
+    font-size: 0.78rem; color: var(--text-dim); line-height: 1.5;
+    background: rgba(232,185,49,0.04); border: 1px solid rgba(232,185,49,0.08);
     border-radius: var(--radius); padding: 10px 12px;
   }
-  .topup-info svg { flex-shrink: 0; margin-top: 2px; color: var(--cyan); }
+  .topup-info svg { flex-shrink: 0; margin-top: 2px; color: var(--accent); }
 
   /* ── Pagination ── */
   .pagination {
@@ -1031,24 +1212,25 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    background: rgba(255,255,255,0.03);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    color: #888;
+    background: rgba(232,185,49,0.04);
+    border: 1px solid rgba(232,185,49,0.08);
+    border-radius: var(--radius);
+    color: var(--text-dim);
     font-size: 0.85rem;
     font-weight: 500;
     transition: var(--transition);
   }
   .pg-btn:hover:not(:disabled) {
-    color: #fff;
-    border-color: rgba(245,158,11,0.3);
-    background: rgba(245,158,11,0.08);
+    color: var(--accent);
+    border-color: rgba(232,185,49,0.3);
+    background: rgba(232,185,49,0.08);
   }
   .pg-btn.active {
-    background: rgba(245,158,11,0.15);
+    background: var(--accent);
     border-color: var(--accent);
-    color: var(--accent-light);
+    color: #0c0c0e;
     font-weight: 700;
+    box-shadow: 0 0 12px rgba(232,185,49,0.25);
   }
   .pg-btn:disabled {
     opacity: 0.3;
@@ -1056,7 +1238,7 @@
   }
 
   .pg-dots {
-    color: #555;
+    color: var(--text-muted);
     font-size: 0.85rem;
     padding: 0 0.25rem;
   }
@@ -1075,6 +1257,40 @@
 
   .page-transition {
     animation: fadeSlideIn 0.3s ease-out;
+  }
+  .view-transition {
+    animation: fadeSlideIn 0.2s ease-out;
+  }
+
+  /* Skeleton cards */
+  .skeleton-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .skeleton-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 24px 28px;
+  }
+  .sk-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 14px;
+  }
+  .sk-tags {
+    display: flex;
+    gap: 6px;
+    margin-top: 14px;
+  }
+  .sk-footer {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
   }
 
 </style>

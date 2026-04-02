@@ -1,0 +1,1050 @@
+/* ═══════════════════════════════════════════════════════════
+   BoBounty Mobile Adaptation
+   ═══════════════════════════════════════════════════════════
+   All styles wrapped in @media — desktop is NEVER affected.
+   Breakpoints:
+     - 768px  : tablet / small screens
+     - 480px  : phone
+*/
+
+/* ════════════════════════════════════════════
+   GLOBAL OVERRIDES
+   ════════════════════════════════════════════ */
+
+@media (max-width: 768px) {
+  /* Tighter base spacing on mobile */
+  :root {
+    --radius: 10px;
+    --radius-lg: 12px;
+  }
+
+  /* Disable heavy background grid on mobile for perf */
+  body {
+    background-image: radial-gradient(ellipse 70% 50% at 50% 0%, rgba(232,185,49,0.03) 0%, transparent 70%);
+    background-size: 100% 100%;
+  }
+
+  /* Hide desktop scrollbar styling — use native */
+  ::-webkit-scrollbar { width: 0; }
+}
+
+
+/* ════════════════════════════════════════════
+   TOP NAVIGATION BAR
+   ════════════════════════════════════════════ */
+
+@media (max-width: 768px) {
+  .topbar {
+    padding: 0 12px !important;
+    height: 48px !important;
+    gap: 8px;
+  }
+
+  .topbar-left {
+    gap: 8px !important;
+  }
+
+  /* Smaller logo */
+  .logo {
+    font-size: 0.92rem !important;
+    gap: 6px !important;
+  }
+  .logo span:not(.logo-icon) {
+    display: none; /* hide "BoBounty" text, keep icon */
+  }
+  .logo-icon {
+    width: 28px !important;
+    height: 28px !important;
+    font-size: 12px !important;
+    border-radius: 7px !important;
+  }
+
+  .topbar-right {
+    gap: 4px !important;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .topbar-right::-webkit-scrollbar { display: none; }
+
+  /* Compact ICP ticker */
+  .icp-ticker {
+    padding: 3px 8px !important;
+    gap: 4px !important;
+    font-size: 11px !important;
+    margin-right: 2px !important;
+    flex-shrink: 0;
+  }
+  .ticker-label { font-size: 9px !important; }
+  .ticker-change { font-size: 10px !important; }
+
+  /* Compact buttons */
+  .btn-eval,
+  .admin-btn {
+    padding: 0.35rem 0.6rem !important;
+    font-size: 0.75rem !important;
+  }
+
+  /* Hide less-important nav items */
+  .admin-btn { display: none !important; }
+
+  /* Wallet pill compact */
+  .wallet-pill {
+    padding: 3px 4px 3px 8px !important;
+    gap: 4px !important;
+  }
+  .wallet-bal { font-size: 0.75rem !important; }
+  .wallet-topup { font-size: 0.65rem !important; padding: 2px 8px !important; }
+}
+
+@media (max-width: 480px) {
+  /* On very small screens, hide evaluator button text */
+  .btn-eval { display: none !important; }
+}
+
+
+/* ════════════════════════════════════════════
+   MAIN CONTENT AREA
+   ════════════════════════════════════════════ */
+
+@media (max-width: 768px) {
+  .content {
+    padding: 1rem 0.75rem !important;
+    max-width: 100% !important;
+  }
+
+  .list-header {
+    margin-bottom: 0.75rem !important;
+  }
+  .list-header h1 {
+    font-size: 1.2rem !important;
+  }
+}
+
+
+/* ════════════════════════════════════════════
+   BROWSE LAYOUT: SIDEBAR → DRAWER
+   ════════════════════════════════════════════ */
+
+@media (max-width: 768px) {
+  .browse-layout {
+    flex-direction: column !important;
+    gap: 0 !important;
+  }
+
+  /* Sidebar becomes horizontal scrollable chip strip */
+  .sidebar-filters {
+    width: 100% !important;
+    position: relative !important;
+    top: auto !important;
+    flex-direction: row !important;
+    flex-wrap: wrap;
+    gap: 6px !important;
+    padding: 10px 0 !important;
+    background: transparent !important;
+    border: none !important;
+    border-radius: 0 !important;
+    margin-bottom: 8px;
+  }
+
+  /* Hide filter section labels on mobile — just show chips */
+  .sf-section {
+    margin-bottom: 0 !important;
+    display: contents;
+  }
+  .sf-label { display: none !important; }
+
+  /* Search input goes full width */
+  .sf-input {
+    width: 100% !important;
+    padding: 0.45rem 0.65rem !important;
+    font-size: 0.82rem !important;
+    border-radius: 999px !important;
+    order: -1; /* search first */
+  }
+
+  /* Chips: smaller, horizontal scroll */
+  .sf-chips {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    gap: 4px !important;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+  }
+  .sf-chips::-webkit-scrollbar { display: none; }
+
+  .sf-chip {
+    white-space: nowrap;
+    flex-shrink: 0;
+    padding: 0.25rem 0.6rem !important;
+    font-size: 0.7rem !important;
+  }
+
+  /* Hide advanced filters on mobile (range, sort select) */
+  .sf-range { display: none !important; }
+  .sf-select { display: none !important; }
+  .sf-dash { display: none !important; }
+  .reset-btn { display: none !important; }
+
+  .browse-main { width: 100% !important; }
+  .results-count { font-size: 0.72rem !important; margin-bottom: 0.35rem !important; }
+}
+
+
+/* ════════════════════════════════════════════
+   BOUNTY CARDS (LIST)
+   ════════════════════════════════════════════ */
+
+@media (max-width: 768px) {
+  .bounty-grid {
+    gap: 8px !important;
+  }
+
+  .card {
+    border-radius: 12px !important;
+  }
+
+  .card:not(.has-image) {
+    padding: 16px !important;
+  }
+
+  /* Vertical image layout on mobile */
+  .card.has-image {
+    flex-direction: column !important;
+  }
+  .card-image {
+    width: 100% !important;
+    height: 140px !important;
+    flex-shrink: unset !important;
+  }
+  .card-content {
+    padding: 14px 16px !important;
+  }
+  .card:not(.has-image) .card-content {
+    padding: 0 !important;
+  }
+
+  .card-header {
+    margin-bottom: 10px !important;
+  }
+
+  .phase {
+    font-size: 10px !important;
+    padding: 4px 10px !important;
+  }
+
+  .amount {
+    font-size: 16px !important;
+    gap: 4px !important;
+    flex-wrap: wrap;
+  }
+  .amount-usd {
+    font-size: 11px !important;
+  }
+
+  .title {
+    font-size: 15px !important;
+    line-height: 1.35 !important;
+  }
+
+  .body {
+    font-size: 13px !important;
+    -webkit-line-clamp: 2;
+  }
+
+  .tags {
+    margin: 10px 0 !important;
+    gap: 4px !important;
+  }
+  .tag {
+    font-size: 11px !important;
+    padding: 3px 8px !important;
+  }
+
+  .card-footer {
+    padding-top: 10px !important;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .footer-left { gap: 10px !important; }
+  .creator, .stat { font-size: 11px !important; }
+  .deadline { font-size: 11px !important; padding: 3px 8px !important; }
+}
+
+
+/* ════════════════════════════════════════════
+   BOUNTY DETAIL PAGE
+   ════════════════════════════════════════════ */
+
+@media (max-width: 768px) {
+  .detail {
+    padding: 16px !important;
+    border-radius: 12px !important;
+  }
+
+  .detail-cover {
+    margin: -16px -16px 14px -16px !important;
+    max-height: 180px !important;
+  }
+
+  .detail-header {
+    flex-direction: column !important;
+    gap: 8px !important;
+    margin-bottom: 12px !important;
+  }
+
+  .detail-title {
+    gap: 6px !important;
+  }
+  .detail-title h2 {
+    font-size: 16px !important;
+  }
+
+  .detail-amount {
+    font-size: 20px !important;
+  }
+  .detail-usd {
+    font-size: 13px !important;
+  }
+
+  .desc {
+    font-size: 13px !important;
+    line-height: 1.6 !important;
+  }
+
+  /* 2-col → 1-col info grid */
+  .info-grid {
+    grid-template-columns: 1fr !important;
+    gap: 8px !important;
+  }
+  .info-item {
+    padding: 10px 12px !important;
+  }
+  .info-label { font-size: 10px !important; }
+  .info-value { font-size: 13px !important; }
+
+  .section h3 { font-size: 13px !important; }
+
+  /* Tables */
+  .table-row {
+    font-size: 12px !important;
+    padding: 8px !important;
+    gap: 6px !important;
+  }
+
+  /* Evaluation form */
+  .eval-card {
+    padding: 12px !important;
+  }
+  .eval-header {
+    flex-direction: column !important;
+    gap: 4px !important;
+    align-items: flex-start !important;
+  }
+
+  /* Actions row */
+  .actions {
+    flex-direction: column !important;
+    gap: 6px !important;
+  }
+  .actions :global(button) {
+    width: 100% !important;
+    justify-content: center;
+  }
+}
+
+
+/* ════════════════════════════════════════════
+   CREATE BOUNTY WIZARD
+   ════════════════════════════════════════════ */
+
+@media (max-width: 768px) {
+  .wizard {
+    width: 100% !important;
+    max-width: 100% !important;
+    padding: 20px 16px !important;
+    border-radius: 12px !important;
+    margin: 0 !important;
+  }
+  .wizard:has(.wizard-body.expanded) {
+    width: 100% !important;
+  }
+
+  .wizard-body {
+    height: auto !important;
+    min-height: 320px;
+    max-height: 60vh;
+  }
+  .wizard-body.expanded {
+    height: auto !important;
+  }
+
+  /* Progress bar — compact */
+  .progress {
+    margin-bottom: 20px !important;
+    gap: 0 !important;
+  }
+  .step-item {
+    min-width: 40px !important;
+    gap: 3px !important;
+  }
+  .circle {
+    width: 26px !important;
+    height: 26px !important;
+    font-size: 11px !important;
+  }
+  .label {
+    font-size: 9px !important;
+  }
+  .line {
+    min-width: 12px !important;
+    margin-bottom: 14px !important;
+  }
+
+  /* Fields */
+  .field { margin-bottom: 14px !important; }
+  label {
+    font-size: 11px !important;
+    margin-bottom: 4px !important;
+  }
+
+  /* Token selector */
+  .token-selector {
+    flex-wrap: wrap !important;
+    gap: 4px !important;
+    margin-bottom: 12px !important;
+  }
+  .token-btn {
+    padding: 5px 12px !important;
+    font-size: 12px !important;
+  }
+
+  /* Amount input */
+  .amount-wrap .amount-input {
+    font-size: 20px !important;
+    padding: 12px 50px 12px 14px !important;
+  }
+  .icp-label {
+    right: 14px !important;
+    font-size: 12px !important;
+  }
+
+  /* Breakdown */
+  .breakdown {
+    padding: 12px 14px !important;
+  }
+  .breakdown-row {
+    font-size: 13px !important;
+    padding: 5px 0 !important;
+  }
+  .usd-hint, .usd-live { font-size: 11px !important; }
+
+  /* Wizard actions */
+  .wizard-actions {
+    margin-top: 16px !important;
+    padding-top: 14px !important;
+    flex-direction: row !important;
+    gap: 8px;
+  }
+  .wizard-actions :global(button) {
+    flex: 1;
+    justify-content: center;
+    padding: 0.5rem 0.8rem !important;
+    font-size: 0.82rem !important;
+  }
+
+  /* Review step sections */
+  .section {
+    margin-bottom: 16px !important;
+    padding-bottom: 14px !important;
+  }
+  .finance-grid .fin-row {
+    font-size: 13px !important;
+  }
+  .fin-usd { font-size: 11px !important; }
+
+  /* Category/type pickers */
+  .type-grid {
+    grid-template-columns: 1fr !important;
+    gap: 8px !important;
+  }
+  .type-card {
+    padding: 14px !important;
+  }
+
+  .cat-grid {
+    grid-template-columns: 1fr 1fr !important;
+    gap: 6px !important;
+  }
+  .cat-card {
+    padding: 10px 12px !important;
+  }
+
+  /* Deadline step */
+  .presets {
+    gap: 6px !important;
+  }
+  .preset-btn {
+    padding: 8px 12px !important;
+    font-size: 12px !important;
+  }
+
+  /* Rich text editor */
+  .editor-toolbar {
+    flex-wrap: wrap !important;
+    gap: 2px !important;
+  }
+  .editor-toolbar button {
+    padding: 4px 6px !important;
+    min-width: 28px !important;
+  }
+}
+
+
+/* ════════════════════════════════════════════
+   AUTH PAGE
+   ════════════════════════════════════════════ */
+
+@media (max-width: 768px) {
+  .auth-page {
+    padding: 1rem 0.75rem !important;
+    min-height: calc(100vh - 120px) !important;
+  }
+
+  .auth-glow {
+    width: 300px !important;
+    height: 250px !important;
+  }
+
+  .auth-card {
+    max-width: 100% !important;
+    padding: 1.5rem 1.25rem !important;
+    border-radius: 16px !important;
+  }
+
+  .auth-card h2 {
+    font-size: 1.25rem !important;
+  }
+
+  .method-btn {
+    padding: 0.7rem 1rem !important;
+    font-size: 0.85rem !important;
+  }
+
+  .mnemonic-grid {
+    grid-template-columns: repeat(3, 1fr) !important;
+    gap: 0.35rem !important;
+    padding: 0.75rem !important;
+  }
+  .mnemonic-word {
+    padding: 0.25rem 0.35rem !important;
+    font-size: 0.78rem !important;
+  }
+  .word-num { font-size: 0.6rem !important; min-width: 14px !important; }
+  .word-text { font-size: 0.78rem !important; }
+
+  .mnemonic-textarea {
+    font-size: 0.85rem !important;
+    min-height: 80px;
+  }
+}
+
+@media (max-width: 360px) {
+  .mnemonic-grid {
+    grid-template-columns: repeat(2, 1fr) !important;
+  }
+}
+
+
+/* ════════════════════════════════════════════
+   PROFILE PAGE
+   ════════════════════════════════════════════ */
+
+@media (max-width: 768px) {
+  .profile-header {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 12px !important;
+  }
+
+  .profile-stats {
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 8px !important;
+  }
+
+  /* Settings modal full-screen on mobile */
+  .settings-card {
+    width: 100% !important;
+    max-width: 100% !important;
+    height: 100vh !important;
+    max-height: 100vh !important;
+    border-radius: 0 !important;
+  }
+  .settings-body {
+    max-height: calc(100vh - 120px) !important;
+    padding: 16px !important;
+  }
+
+  /* Tab navigation scrollable */
+  .settings-tabs {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    flex-wrap: nowrap !important;
+  }
+  .settings-tabs::-webkit-scrollbar { display: none; }
+
+  .link-item {
+    padding: 10px 12px !important;
+  }
+}
+
+
+/* ════════════════════════════════════════════
+   ADMIN PANEL
+   ════════════════════════════════════════════ */
+
+@media (max-width: 768px) {
+  .admin {
+    padding: 0 !important;
+  }
+
+  .admin-header {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 8px !important;
+    margin-bottom: 16px !important;
+  }
+
+  .stats-grid {
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 8px !important;
+  }
+
+  .stat-card {
+    padding: 14px !important;
+  }
+  .stat-value { font-size: 20px !important; }
+  .stat-label { font-size: 11px !important; }
+
+  .breakdown-row {
+    grid-template-columns: 1fr !important;
+    gap: 12px !important;
+  }
+  .breakdown-card {
+    padding: 14px !important;
+  }
+
+  /* Admin tabs */
+  .admin-tabs {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    flex-wrap: nowrap !important;
+    gap: 0 !important;
+  }
+  .admin-tabs::-webkit-scrollbar { display: none; }
+  .admin-tabs button {
+    white-space: nowrap;
+    flex-shrink: 0;
+    font-size: 0.78rem !important;
+    padding: 0.5rem 0.8rem !important;
+  }
+
+  /* Bounty table in admin */
+  .admin-table {
+    font-size: 12px !important;
+  }
+  .admin-table td,
+  .admin-table th {
+    padding: 8px 6px !important;
+  }
+}
+
+@media (max-width: 480px) {
+  .stats-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+
+/* ════════════════════════════════════════════
+   EVALUATOR PAGES
+   ════════════════════════════════════════════ */
+
+@media (max-width: 768px) {
+  /* Landing page */
+  .eval-hero {
+    padding: 20px 16px !important;
+  }
+  .eval-hero h1 { font-size: 1.3rem !important; }
+
+  .eval-features {
+    grid-template-columns: 1fr !important;
+    gap: 10px !important;
+  }
+
+  /* Dashboard hero */
+  .hero-card {
+    flex-direction: column !important;
+    padding: 16px !important;
+    gap: 12px !important;
+    text-align: center;
+  }
+
+  .hero-rank {
+    flex-direction: column !important;
+    align-items: center !important;
+    gap: 8px !important;
+  }
+  .rank-ring {
+    width: 52px !important;
+    height: 52px !important;
+  }
+  .rank-val { font-size: 18px !important; }
+
+  /* Stats strip stacks on mobile */
+  .stats {
+    flex-direction: column !important;
+    gap: 0 !important;
+    padding: 8px 0 !important;
+  }
+  .stat {
+    padding: 10px 14px !important;
+    border-bottom: 1px solid var(--border);
+  }
+  .stat:last-child { border-bottom: none; }
+  .stat-divider { display: none !important; }
+
+  /* Tabs scrollable */
+  .tabs {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    flex-wrap: nowrap !important;
+  }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab-btn {
+    white-space: nowrap;
+    flex-shrink: 0;
+    padding: 10px 14px !important;
+    font-size: 12px !important;
+  }
+
+  /* Bounty cards in dashboard */
+  .bounty-card {
+    padding: 12px !important;
+  }
+  .bounty-header { flex-wrap: wrap; gap: 4px; }
+  .bounty-actions {
+    flex-direction: column !important;
+    gap: 6px !important;
+  }
+  .bounty-actions button { width: 100% !important; }
+}
+
+
+/* ════════════════════════════════════════════
+   SUBMIT SOLUTION WIZARD
+   ════════════════════════════════════════════ */
+
+@media (max-width: 768px) {
+  .submit-overlay .submit-modal,
+  .submit-wizard {
+    width: 100% !important;
+    max-width: 100% !important;
+    height: 100vh !important;
+    max-height: 100vh !important;
+    border-radius: 0 !important;
+    padding: 16px !important;
+  }
+
+  .bounty-context {
+    padding: 10px 12px !important;
+    font-size: 12px !important;
+  }
+
+  .drop-zone {
+    padding: 24px !important;
+    min-height: 100px !important;
+  }
+
+  .file-list {
+    gap: 6px !important;
+  }
+  .file-item {
+    padding: 8px 10px !important;
+    font-size: 12px !important;
+  }
+}
+
+
+/* ════════════════════════════════════════════
+   CROP MODAL
+   ════════════════════════════════════════════ */
+
+@media (max-width: 768px) {
+  .crop-card {
+    width: 100% !important;
+    max-width: 100% !important;
+    border-radius: 0 !important;
+  }
+  .crop-viewport {
+    height: 250px !important;
+  }
+}
+
+
+/* ════════════════════════════════════════════
+   CHAT WIDGET
+   ════════════════════════════════════════════ */
+
+@media (max-width: 768px) {
+  .chat-panel {
+    width: 100vw !important;
+    height: calc(100vh - 60px) !important;
+    max-height: none !important;
+    bottom: 0 !important;
+    right: 0 !important;
+    border-radius: 16px 16px 0 0 !important;
+  }
+
+  .chat-messages {
+    padding: 10px !important;
+  }
+
+  .chat-input-row {
+    padding: 8px 10px !important;
+  }
+  .chat-input-row input {
+    font-size: 14px !important; /* prevent iOS zoom on focus */
+  }
+}
+
+
+/* ════════════════════════════════════════════
+   LOCK SCREEN
+   ════════════════════════════════════════════ */
+
+@media (max-width: 768px) {
+  .lock-card {
+    width: 100% !important;
+    max-width: 90vw !important;
+    padding: 2rem 1.5rem !important;
+  }
+}
+
+
+/* ════════════════════════════════════════════
+   FOOTER
+   ════════════════════════════════════════════ */
+
+@media (max-width: 768px) {
+  .footer-inner {
+    padding: 32px 16px 20px !important;
+  }
+
+  .footer-top {
+    flex-direction: column !important;
+    gap: 24px !important;
+  }
+
+  .footer-brand {
+    min-width: auto !important;
+  }
+
+  .footer-columns {
+    flex-wrap: wrap !important;
+    gap: 20px !important;
+  }
+  .footer-col {
+    min-width: 45% !important;
+  }
+
+  .footer-bottom {
+    flex-direction: column !important;
+    gap: 10px !important;
+  }
+}
+
+
+/* ════════════════════════════════════════════
+   TOP-UP MODAL
+   ════════════════════════════════════════════ */
+
+@media (max-width: 768px) {
+  .topup-modal {
+    width: 100% !important;
+    max-width: 100% !important;
+    border-radius: 16px 16px 0 0 !important;
+    position: fixed !important;
+    bottom: 0 !important;
+    left: 0 !important;
+    max-height: 85vh;
+    overflow-y: auto;
+    padding: 1.25rem !important;
+  }
+
+  .topup-addr code {
+    font-size: 0.65rem !important;
+  }
+}
+
+
+/* ════════════════════════════════════════════
+   DEV PANEL
+   ════════════════════════════════════════════ */
+
+@media (max-width: 768px) {
+  .dev-panel {
+    padding: 12px !important;
+    font-size: 12px !important;
+  }
+  .dev-panel input,
+  .dev-panel select {
+    font-size: 13px !important;
+    padding: 8px !important;
+  }
+}
+
+
+/* ════════════════════════════════════════════
+   PAGINATION
+   ════════════════════════════════════════════ */
+
+@media (max-width: 768px) {
+  .pagination {
+    gap: 0.25rem !important;
+    margin-top: 1rem !important;
+  }
+  .pg-btn {
+    min-width: 32px !important;
+    height: 32px !important;
+    font-size: 0.78rem !important;
+    border-radius: 6px !important;
+  }
+}
+
+
+/* ════════════════════════════════════════════
+   GLOBAL BUTTON OVERRIDES
+   ════════════════════════════════════════════ */
+
+@media (max-width: 768px) {
+  .btn-primary {
+    padding: 0.5rem 1rem !important;
+    font-size: 0.82rem !important;
+  }
+
+  .btn-ghost {
+    padding: 0.4rem 0.7rem !important;
+    font-size: 0.82rem !important;
+  }
+
+  .btn-danger {
+    padding: 0.5rem 1rem !important;
+    font-size: 0.82rem !important;
+  }
+}
+
+
+/* ════════════════════════════════════════════
+   TYPOGRAPHY SCALING
+   ════════════════════════════════════════════ */
+
+@media (max-width: 768px) {
+  .msg {
+    font-size: 0.82rem !important;
+    padding: 10px 12px !important;
+  }
+}
+
+
+/* ════════════════════════════════════════════
+   FORM INPUTS — PREVENT iOS ZOOM
+   ════════════════════════════════════════════ */
+
+@media (max-width: 768px) {
+  input[type="text"],
+  input[type="number"],
+  input[type="email"],
+  input[type="password"],
+  textarea,
+  select {
+    font-size: 16px !important; /* prevents iOS zoom on focus */
+  }
+}
+
+
+/* ════════════════════════════════════════════
+   SAFE AREA INSETS (iPhone notch/bar)
+   ════════════════════════════════════════════ */
+
+@supports (padding-bottom: env(safe-area-inset-bottom)) {
+  @media (max-width: 768px) {
+    .topbar {
+      padding-top: env(safe-area-inset-top) !important;
+    }
+
+    .footer {
+      padding-bottom: env(safe-area-inset-bottom) !important;
+    }
+
+    .chat-panel {
+      padding-bottom: env(safe-area-inset-bottom) !important;
+    }
+
+    .submit-overlay .submit-modal,
+    .submit-wizard,
+    .settings-card {
+      padding-bottom: env(safe-area-inset-bottom) !important;
+    }
+  }
+}
+
+
+/* ════════════════════════════════════════════
+   TOUCH OPTIMIZATIONS
+   ════════════════════════════════════════════ */
+
+@media (max-width: 768px) {
+  /* Ensure minimum touch targets (44px per Apple HIG) */
+  button, a, [role="button"] {
+    min-height: 36px;
+  }
+
+  /* Disable hover effects that don't make sense on touch */
+  .card:hover {
+    transform: none !important;
+    box-shadow: none !important;
+  }
+  .card:active {
+    transform: scale(0.98) !important;
+    transition-duration: 0.1s;
+  }
+
+  /* Disable button hover lifts */
+  .btn-primary:hover:not(:disabled),
+  .btn-danger:hover:not(:disabled) {
+    transform: none !important;
+  }
+  .btn-primary:active:not(:disabled),
+  .btn-danger:active:not(:disabled) {
+    transform: scale(0.97) !important;
+    transition-duration: 0.1s;
+  }
+
+  /* Smooth scrolling everywhere */
+  * {
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Prevent text selection on interactive elements */
+  button, .card, .sf-chip, .tab-btn, .pg-btn {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+}

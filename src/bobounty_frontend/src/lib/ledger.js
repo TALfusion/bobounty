@@ -1,5 +1,6 @@
 import { Actor } from '@icp-sdk/core/agent';
 import { building } from '$app/environment';
+import { TOKENS } from './tokens.js';
 
 const LEDGER_CANISTER_ID = 'ryjl3-tyaaa-aaaaa-aaaba-cai';
 
@@ -50,9 +51,14 @@ const idlFactory = ({ IDL }) => {
   });
 };
 
-export function createLedgerActor(agent) {
+export function createLedgerActor(agent, canisterId = LEDGER_CANISTER_ID) {
   if (building) return null;
-  return Actor.createActor(idlFactory, { agent, canisterId: LEDGER_CANISTER_ID });
+  return Actor.createActor(idlFactory, { agent, canisterId });
+}
+
+export function createLedgerActorForToken(agent, tokenId = 'ICP') {
+  const token = TOKENS[tokenId] || TOKENS.ICP;
+  return createLedgerActor(agent, token.ledgerId);
 }
 
 export { LEDGER_CANISTER_ID };

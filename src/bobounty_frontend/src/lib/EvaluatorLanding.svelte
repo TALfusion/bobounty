@@ -334,8 +334,8 @@
   .hero-tag {
     display: inline-block; font-size: 0.68rem; font-weight: 700;
     text-transform: uppercase; letter-spacing: 0.14em;
-    color: var(--accent); background: rgba(245,158,11,0.06);
-    border: 1px solid rgba(245,158,11,0.12);
+    color: var(--accent); background: rgba(232,185,49,0.06);
+    border: 1px solid rgba(232,185,49,0.12);
     padding: 5px 14px; border-radius: 20px; margin-bottom: 20px;
   }
   .hero h1 {
@@ -380,12 +380,12 @@
   }
   .tl-num {
     position: absolute; top: 14px; right: 16px;
-    font-size: 2rem; font-weight: 800; color: rgba(255,255,255,0.03); line-height: 1;
+    font-size: 2rem; font-weight: 800; color: rgba(232,185,49,0.03); line-height: 1;
   }
   .tl-content h3 { font-size: 0.92rem; font-weight: 600; margin-bottom: 4px; }
   .tl-content p { font-size: 0.82rem; color: var(--text-dim); line-height: 1.55; }
   .tl-content code {
-    font-size: 0.78rem; background: rgba(245,158,11,0.06);
+    font-size: 0.78rem; background: rgba(232,185,49,0.06);
     padding: 1px 6px; border-radius: 4px; color: var(--accent);
   }
 
@@ -408,7 +408,7 @@
   }
   .mp-icon {
     display: inline-flex; align-items: center; justify-content: center;
-    min-width: 32px; height: 26px; background: rgba(245,158,11,0.06);
+    min-width: 32px; height: 26px; background: rgba(232,185,49,0.06);
     border-radius: 6px; font-family: Georgia, serif; font-size: 0.78rem;
     font-style: italic; color: var(--accent); flex-shrink: 0;
   }
@@ -445,14 +445,14 @@
     background: var(--bg-card); border: 1px solid var(--border);
     border-radius: 14px; padding: 22px; transition: border-color 0.2s;
   }
-  .inc-card:hover { border-color: rgba(255,255,255,0.08); }
+  .inc-card:hover { border-color: rgba(232,185,49,0.08); }
   .inc-icon {
     width: 40px; height: 40px; border-radius: 11px;
     display: flex; align-items: center; justify-content: center;
     margin-bottom: 14px;
   }
   .inc-icon.green { background: rgba(34,197,94,0.08); color: #22c55e; }
-  .inc-icon.amber { background: rgba(245,158,11,0.08); color: #f59e0b; }
+  .inc-icon.amber { background: rgba(232,185,49,0.08); color: #e8b931; }
   .inc-icon.purple { background: rgba(168,85,247,0.08); color: #a855f7; }
   .inc-card h3 { font-size: 0.9rem; font-weight: 600; margin-bottom: 6px; }
   .inc-card p { font-size: 0.78rem; color: var(--text-muted); line-height: 1.5; }
@@ -491,7 +491,7 @@
     background: var(--bg-card); border: 1px solid var(--border);
     border-radius: 10px; overflow: hidden; transition: border-color 0.15s;
   }
-  .cat-group.expanded { border-color: rgba(245,158,11,0.2); }
+  .cat-group.expanded { border-color: rgba(232,185,49,0.2); }
 
   .cat-header {
     display: flex; align-items: center; gap: 10px;
@@ -521,8 +521,8 @@
     font-size: 0.8rem; color: var(--text-dim); transition: all 0.12s;
     text-align: left;
   }
-  .sub-item:hover { background: rgba(255,255,255,0.04); }
-  .sub-item.on { border-color: var(--accent); background: rgba(245,158,11,0.04); color: var(--text); }
+  .sub-item:hover { background: rgba(232,185,49,0.04); }
+  .sub-item.on { border-color: var(--accent); background: rgba(232,185,49,0.04); color: var(--text); }
 
   .sub-check {
     width: 16px; height: 16px; border-radius: 4px;
@@ -535,7 +535,7 @@
   .selected-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; justify-content: center; }
   .sel-tag {
     display: inline-flex; align-items: center; gap: 5px;
-    background: rgba(245,158,11,0.08); border: 1px solid rgba(245,158,11,0.15);
+    background: rgba(232,185,49,0.08); border: 1px solid rgba(232,185,49,0.15);
     border-radius: 8px; padding: 5px 10px; font-size: 0.75rem; color: var(--accent); font-weight: 500;
   }
   .sel-remove { background: none; color: var(--accent); padding: 0; opacity: 0.6; transition: opacity 0.1s; }
@@ -556,10 +556,10 @@
   .suggest-type-row { display: flex; gap: 4px; }
   .stype {
     flex: 1; padding: 6px 0; border-radius: 6px; font-size: 0.75rem; font-weight: 500;
-    background: rgba(255,255,255,0.03); border: 1px solid var(--border);
+    background: rgba(232,185,49,0.03); border: 1px solid var(--border);
     color: var(--text-muted); transition: all 0.12s; text-align: center;
   }
-  .stype.active { background: rgba(245,158,11,0.08); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .stype.active { background: rgba(232,185,49,0.08); border-color: var(--accent); color: var(--accent); font-weight: 600; }
   .suggest-input-row { display: flex; gap: 6px; }
   .suggest-form input {
     background: rgba(255,255,255,0.02); border: 1px solid var(--border);

@@ -408,7 +408,7 @@
     margin-bottom: -1px; transition: all 0.15s;
   }
   .mode-tab:hover { color: var(--text); }
-  .mode-tab.active { color: #fff; border-bottom-color: var(--accent); }
+  .mode-tab.active { color: var(--text); border-bottom-color: var(--accent); }
   .badge { background: var(--accent); color: #000; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 10px; margin-left: 4px; }
 
   /* Empty state */
@@ -438,13 +438,13 @@
     pointer-events: none; float: left; height: 0;
   }
   .editor-mount :global(.tiptap .is-empty::before) {
-    content: attr(data-placeholder); color: rgba(255,255,255,0.12);
+    content: attr(data-placeholder); color: rgba(232,185,49,0.12);
     pointer-events: none; float: left; height: 0;
   }
 
   /* Typography */
-  .editor-mount :global(.tiptap h1) { font-size: 30px; font-weight: 700; margin: 24px 0 12px; color: #fff; letter-spacing: -0.02em; }
-  .editor-mount :global(.tiptap h2) { font-size: 23px; font-weight: 700; margin: 20px 0 10px; color: #fff; }
+  .editor-mount :global(.tiptap h1) { font-size: 30px; font-weight: 700; margin: 24px 0 12px; color: var(--text); letter-spacing: -0.02em; }
+  .editor-mount :global(.tiptap h2) { font-size: 23px; font-weight: 700; margin: 20px 0 10px; color: var(--text); }
   .editor-mount :global(.tiptap h3) { font-size: 18px; font-weight: 600; margin: 16px 0 8px; color: #eee; }
   .editor-mount :global(.tiptap p) { margin-bottom: 8px; }
   .editor-mount :global(.tiptap ul), .editor-mount :global(.tiptap ol) { padding-left: 24px; margin: 4px 0 8px; }
@@ -453,22 +453,22 @@
   .editor-mount :global(.tiptap li::marker) { color: var(--accent); }
   .editor-mount :global(.tiptap blockquote) {
     border-left: 3px solid var(--accent); padding: 4px 16px; margin: 12px 0;
-    background: rgba(245,158,11,0.03); border-radius: 0 8px 8px 0;
+    background: rgba(232,185,49,0.03); border-radius: 0 8px 8px 0;
   }
   .editor-mount :global(.tiptap blockquote p) { color: var(--text-dim); }
   .editor-mount :global(.tiptap pre) {
-    background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.06);
+    background: rgba(0,0,0,0.4); border: 1px solid rgba(232,185,49,0.06);
     border-radius: 10px; padding: 16px 20px; margin: 12px 0;
     font-family: 'JetBrains Mono', 'Fira Code', monospace; font-size: 13.5px; overflow-x: auto;
   }
   .editor-mount :global(.tiptap code) {
     font-family: 'JetBrains Mono', monospace;
-    background: rgba(255,255,255,0.06); padding: 2px 6px; border-radius: 4px; font-size: 14px;
+    background: rgba(232,185,49,0.06); padding: 2px 6px; border-radius: 4px; font-size: 14px;
   }
   .editor-mount :global(.tiptap pre code) { background: none; padding: 0; font-size: 13.5px; }
   .editor-mount :global(.tiptap a) { color: var(--accent); text-decoration: underline; }
-  .editor-mount :global(.tiptap hr) { border: none; border-top: 1px solid rgba(255,255,255,0.08); margin: 24px 0; }
-  .editor-mount :global(.tiptap strong) { font-weight: 600; color: #fff; }
+  .editor-mount :global(.tiptap hr) { border: none; border-top: 1px solid rgba(232,185,49,0.08); margin: 24px 0; }
+  .editor-mount :global(.tiptap strong) { font-weight: 600; color: var(--text); }
 
   /* Task list */
   .editor-mount :global(.tiptap ul[data-type="taskList"]) { padding-left: 4px; list-style: none; }
@@ -481,7 +481,7 @@
   /* Bubble menu */
   .bubble {
     position: absolute; z-index: 100; transform: translateX(-50%);
-    background: #1e1f2e; border: 1px solid rgba(255,255,255,0.12);
+    background: #1e1f2e; border: 1px solid rgba(232,185,49,0.12);
     border-radius: 10px; padding: 4px; display: flex; gap: 2px;
     box-shadow: 0 8px 30px rgba(0,0,0,0.5);
     animation: bubbleIn 0.1s ease-out;
@@ -492,16 +492,16 @@
     background: none; color: var(--text-muted); padding: 6px 10px;
     border-radius: 6px; font-size: 13px; transition: all 0.1s; min-width: 32px; text-align: center;
   }
-  .bb:hover { background: rgba(255,255,255,0.08); color: #fff; }
-  .bb.on { background: rgba(245,158,11,0.2); color: var(--accent); }
+  .bb:hover { background: rgba(232,185,49,0.08); color: var(--text); }
+  .bb.on { background: rgba(232,185,49,0.2); color: var(--accent); }
   .bb.it { font-style: italic; }
   .bb.ul { text-decoration: underline; }
-  .bb-sep { width: 1px; background: rgba(255,255,255,0.1); margin: 4px 2px; }
+  .bb-sep { width: 1px; background: rgba(232,185,49,0.1); margin: 4px 2px; }
 
   /* Slash commands */
   .slash {
     position: absolute; z-index: 100;
-    background: #1e1f2e; border: 1px solid rgba(255,255,255,0.1);
+    background: #1e1f2e; border: 1px solid rgba(232,185,49,0.1);
     border-radius: 12px; padding: 6px; min-width: 240px; max-height: 320px; overflow-y: auto;
     box-shadow: 0 12px 40px rgba(0,0,0,0.5);
     animation: slashIn 0.12s ease-out;
@@ -514,11 +514,11 @@
     display: flex; align-items: center; gap: 12px; width: 100%; text-align: left;
     padding: 8px 10px; background: none; border-radius: 8px; transition: background 0.08s;
   }
-  .slash-item:hover, .slash-item.selected { background: rgba(245,158,11,0.1); }
+  .slash-item:hover, .slash-item.selected { background: rgba(232,185,49,0.1); }
 
   .slash-icon {
     width: 36px; height: 36px; display: flex; align-items: center; justify-content: center;
-    background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.06);
+    background: rgba(232,185,49,0.04); border: 1px solid rgba(232,185,49,0.06);
     border-radius: 8px; font-size: 13px; font-weight: 700; color: var(--text-dim);
     font-family: monospace; flex-shrink: 0;
   }
@@ -530,10 +530,10 @@
   /* Hint */
   .editor-hint {
     padding: 8px 20px; font-size: 11px; color: rgba(255,255,255,0.2);
-    border-top: 1px solid rgba(255,255,255,0.04);
+    border-top: 1px solid rgba(232,185,49,0.04);
   }
   .editor-hint kbd {
-    background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.08);
+    background: rgba(232,185,49,0.06); border: 1px solid rgba(232,185,49,0.08);
     border-radius: 3px; padding: 1px 5px; font-size: 10px; font-family: monospace;
   }
 

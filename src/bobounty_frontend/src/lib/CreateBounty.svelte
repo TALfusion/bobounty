@@ -7,7 +7,7 @@
   import StepDeadline from './create-bounty/StepDeadline.svelte';
   import StepReview from './create-bounty/StepReview.svelte';
   import { calcProposerBond, calcTotalCost, calcMinEvaluators, BOUNTY_TYPES } from './create-bounty/bounty-utils.js';
-  import { approveSpend, refreshBalance, balance } from '$lib/wallet.js';
+  import { refreshBalance, balance } from '$lib/wallet.js';
 
   let { backend, oncreated } = $props();
 
@@ -25,6 +25,7 @@
     description: "",
     category: "",
     subcategory: "",
+    token: 'ICP',
     amount: 0,
     deadlinePreset: null,
     deadlineCustom: "",
@@ -81,26 +82,15 @@
   async function submit() {
     submitError = "";
     submitting = true;
-    submitPhase = "approving";
+    submitPhase = "creating";
     try {
       const combinedDesc = `${draft.title}\n\n${draft.description}\n\n${draft.docs || ''}`;
       const deadlineNs = draft.deadlineDate
         ? BigInt(draft.deadlineDate.getTime()) * 1000000n
         : 0n;
       const amountE8s = BigInt(Math.floor(draft.amount * 1e8));
-      const bondE8s = BigInt(Math.floor(calcProposerBond(draft.amount) * 1e8));
-      const totalE8s = amountE8s + bondE8s;
-      // Fee buffer: approve fee (10_000) + transfer_from fee (10_000) + safety margin
-      const approveAmount = totalE8s + 30_000n;
 
-      // Step 1: Get canister principal and approve
-      const canisterPrincipal = await backend.get_canister_principal();
-      const canisterPrincipalText = canisterPrincipal.toText ? canisterPrincipal.toText() : canisterPrincipal.toString();
-      await approveSpend(Number(approveAmount), canisterPrincipalText);
-
-      // Step 2: Create the bounty (backend calls icrc2_transfer_from)
-      submitPhase = "creating";
-      const bountyId = await backend.create_bounty(draft.bountyType, combinedDesc, resolvedCategory, deadlineNs, amountE8s);
+      const bountyId = await backend.create_bounty(draft.bountyType, combinedDesc, resolvedCategory, deadlineNs, amountE8s, draft.token || 'ICP');
 
       if (bountyImageBytes) {
         try {
@@ -112,12 +102,7 @@
       refreshBalance();
       oncreated();
     } catch (e) {
-      const msg = e.message || "Failed to create bounty";
-      if (submitPhase === "creating") {
-        submitError = msg + " — Your ICP approval will auto-expire in 5 minutes. Please try again.";
-      } else {
-        submitError = msg;
-      }
+      submitError = e.message || "Failed to create bounty";
     }
     submitting = false;
     submitPhase = "";

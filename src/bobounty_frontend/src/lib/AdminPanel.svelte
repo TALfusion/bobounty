@@ -1,9 +1,11 @@
 <script>
   import { icpPrice, e8sToUsd } from '$lib/utils.js';
+  import { onDestroy } from 'svelte';
   let { backend, onback, onviewprofile } = $props();
 
   let price = $state(null);
-  icpPrice.subscribe(v => price = v);
+  const unsubPrice = icpPrice.subscribe(v => price = v);
+  onDestroy(() => unsubPrice());
 
   let stats = $state(null);
   let evaluators = $state([]);
@@ -324,7 +326,7 @@
           <svg viewBox="0 0 {W} {H + 8}" preserveAspectRatio="none" class="chart-svg">
             <!-- Grid lines -->
             {#each [0.25, 0.5, 0.75] as frac}
-              <line x1={padX} y1={padY + frac * (H - padY * 2)} x2={W - padX} y2={padY + frac * (H - padY * 2)} stroke="rgba(255,255,255,0.04)" stroke-width="0.2" />
+              <line x1={padX} y1={padY + frac * (H - padY * 2)} x2={W - padX} y2={padY + frac * (H - padY * 2)} stroke="rgba(232,185,49,0.04)" stroke-width="0.2" />
             {/each}
             <!-- Area fill -->
             <path d={areaPath} fill="url(#chartGrad)" opacity="0.4" />
@@ -1094,7 +1096,7 @@
   .tab-badge {
     display: inline-flex; align-items: center; justify-content: center;
     min-width: 18px; height: 18px; padding: 0 5px;
-    background: var(--red, #ef4444); color: #fff;
+    background: var(--red, #ef4444); color: var(--text);
     font-size: 0.65rem; font-weight: 700;
     border-radius: 9px; margin-left: 6px;
   }
@@ -1123,11 +1125,11 @@
   }
   .sg-role-badge {
     font-size: 0.65rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.4px;
-    background: rgba(255,255,255,0.05); color: var(--text-muted);
+    background: rgba(232,185,49,0.05); color: var(--text-muted);
     padding: 2px 8px; border-radius: 6px;
   }
   .sg-role-badge.evaluator { background: rgba(168,85,247,0.1); color: #a855f7; }
-  .sg-role-badge.creator { background: rgba(245,158,11,0.1); color: #f59e0b; }
+  .sg-role-badge.creator { background: rgba(232,185,49,0.1); color: #e8b931; }
   .sg-role-badge.hunter { background: rgba(34,197,94,0.1); color: #22c55e; }
 
   .sg-status {

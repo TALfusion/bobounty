@@ -1,6 +1,7 @@
 <script>
   import { get } from 'svelte/store';
   import { isAuthenticated, actor, login, loginWithGoogle, loginWithMnemonic, generateMnemonic, validateMnemonic, logout } from '$lib/auth.js';
+  import { toastSuccess } from '$lib/toast.svelte.js';
 
   let { onauthenticated } = $props();
 
@@ -63,8 +64,7 @@
 
   function copyMnemonic() {
     navigator.clipboard.writeText(mnemonicGenerated);
-    mnemonicCopied = true;
-    setTimeout(() => mnemonicCopied = false, 2000);
+    toastSuccess('Copied!');
   }
 
   function proceedToVerify() {
@@ -118,12 +118,11 @@
   <div class="auth-card">
       {#key animKey}
         <div class="card-content fade-in">
+          <div class="card-icon"><img src="/logo.png" alt="BoBounty" width="72" height="72" /></div>
           {#if mode === 'register'}
-            <div class="card-icon">🚀</div>
             <h2>Create Account</h2>
             <p class="subtitle">Choose how you want to create your account.</p>
           {:else}
-            <div class="card-icon">👋</div>
             <h2>Welcome Back</h2>
             <p class="subtitle">Sign in to your account.</p>
           {/if}
@@ -169,7 +168,7 @@
               {#if mnemonicStep === 'warning'}
                 <div class="mnemonic-warning fade-in">
                   <div class="warning-icon">
-                    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#f0c840" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
                   </div>
                   <h3>Important Security Warning</h3>
                   <ul class="warning-list">
@@ -208,7 +207,7 @@
                   </div>
                   <div class="mnemonic-actions">
                     <button class="btn-outline btn-sm" onclick={copyMnemonic}>
-                      {mnemonicCopied ? '✓ Copied!' : 'Copy to clipboard'}
+                      Copy to clipboard
                     </button>
                   </div>
                   <button class="method-btn ii-btn" onclick={proceedToVerify} disabled={!mnemonicRevealed}>
@@ -289,24 +288,25 @@
   .auth-glow {
     position: absolute; top: 0; left: 50%; transform: translateX(-50%);
     width: 500px; height: 400px;
-    background: radial-gradient(ellipse, rgba(232,162,48,0.08) 0%, transparent 70%);
+    background: radial-gradient(ellipse, rgba(232,185,49,0.08) 0%, transparent 70%);
     pointer-events: none;
   }
   .auth-card {
-    position: relative; background: rgba(255,255,255,0.02);
-    border: 1px solid rgba(255,255,255,0.06); border-radius: 20px;
+    position: relative; background: #1a1a1f;
+    border: 1px solid rgba(232,185,49,0.15); border-radius: 20px;
     padding: 2.5rem; width: 100%; max-width: 420px; backdrop-filter: blur(10px);
+    box-shadow: 0 0 40px rgba(232,185,49,0.06), 0 20px 60px rgba(0,0,0,0.5);
   }
   .fade-in { animation: fadeSlideIn 0.3s ease-out; }
   @keyframes fadeSlideIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
 
   .card-icon { text-align: center; font-size: 2rem; margin-bottom: 1rem; }
-  .auth-card h2 { text-align: center; margin-bottom: 0.4rem; font-size: 1.5rem; font-weight: 700; color: #fff; letter-spacing: -0.02em; }
-  .subtitle { text-align: center; color: #777; font-size: 0.88rem; margin-bottom: 1.5rem; }
+  .auth-card h2 { text-align: center; margin-bottom: 0.4rem; font-size: 1.5rem; font-weight: 700; color: var(--accent); letter-spacing: -0.02em; }
+  .subtitle { text-align: center; color: var(--text-dim); font-size: 0.88rem; margin-bottom: 1.5rem; }
 
   .loading { text-align: center; padding: 3rem 0; display: flex; flex-direction: column; align-items: center; gap: 1rem; }
-  .loading p { color: #777; font-size: 0.9rem; }
-  .spinner { width: 32px; height: 32px; border: 3px solid rgba(232,162,48,0.2); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
+  .loading p { color: var(--text-dim); font-size: 0.9rem; }
+  .spinner { width: 32px; height: 32px; border: 3px solid rgba(232,185,49,0.2); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
   .spinner-sm { width: 18px; height: 18px; border: 2px solid rgba(255,255,255,0.3); border-top-color: currentColor; border-radius: 50%; animation: spin 0.8s linear infinite; }
   .google-spinner { border-color: rgba(0,0,0,0.15); border-top-color: #333; }
@@ -314,40 +314,40 @@
   .auth-methods { display: flex; flex-direction: column; gap: 0.65rem; }
   .method-btn {
     width: 100%; padding: 0.8rem 1.25rem; border-radius: 12px; font-size: 0.9rem; font-weight: 600;
-    cursor: pointer; border: 1px solid rgba(255,255,255,0.08); display: flex; align-items: center;
+    cursor: pointer; border: 1px solid rgba(232,185,49,0.08); display: flex; align-items: center;
     justify-content: center; gap: 0.7rem; transition: all 0.25s cubic-bezier(0.4,0,0.2,1);
   }
   .method-btn:disabled { opacity: 0.6; cursor: not-allowed; transform: none !important; box-shadow: none !important; }
-  .google-btn { background: #fff; color: #333; }
+  .google-btn { background: #fff; color: #333; border-color: rgba(232,185,49,0.08); }
   .google-btn:hover:not(:disabled) { background: #f5f5f5; transform: translateY(-2px); box-shadow: 0 4px 15px rgba(0,0,0,0.15); }
-  .ii-btn { background: linear-gradient(135deg, var(--accent), #d97706); color: white; border-color: transparent; box-shadow: 0 2px 10px var(--accent-glow); }
-  .ii-btn:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(232,162,48,0.35); }
-  .mnemonic-btn { background: rgba(255,255,255,0.04); color: #ccc; }
-  .mnemonic-btn:hover:not(:disabled) { background: rgba(255,255,255,0.08); transform: translateY(-2px); }
+  .ii-btn { background: var(--accent); color: #0c0c0e; border-color: transparent; box-shadow: 0 2px 10px rgba(232,185,49,0.15); }
+  .ii-btn:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(232,185,49,0.35); }
+  .mnemonic-btn { background: var(--bg); color: #ccc; border-color: rgba(232,185,49,0.08); }
+  .mnemonic-btn:hover:not(:disabled) { background: rgba(232,185,49,0.05); color: var(--accent); transform: translateY(-2px); box-shadow: 0 0 12px rgba(232,185,49,0.08); }
 
   .ii-wrapper { display: flex; flex-direction: column; gap: 0; }
   .recommended-hint {
     display: flex; align-items: center; justify-content: center; gap: 0.3rem;
-    font-size: 0.68rem; font-weight: 600; color: #d97706; letter-spacing: 0.04em; padding: 0.35rem 0 0;
+    font-size: 0.68rem; font-weight: 600; color: var(--accent); letter-spacing: 0.04em; padding: 0.35rem 0 0;
   }
   .recommended-hint svg { animation: bounce-up 1.5s ease-in-out infinite; }
   @keyframes bounce-up { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
 
   .divider { display: flex; align-items: center; gap: 1rem; margin: 0.5rem 0; }
-  .divider::before, .divider::after { content: ''; flex: 1; height: 1px; background: rgba(255,255,255,0.06); }
-  .divider span { color: #555; font-size: 0.78rem; }
+  .divider::before, .divider::after { content: ''; flex: 1; height: 1px; background: rgba(232,185,49,0.08); }
+  .divider span { color: var(--text-muted); font-size: 0.78rem; }
 
   .mnemonic-warning, .mnemonic-show, .mnemonic-verify, .mnemonic-enter { display: flex; flex-direction: column; gap: 0.75rem; }
-  .mnemonic-warning h3, .mnemonic-show h3, .mnemonic-verify h3, .mnemonic-enter h3 { font-size: 1rem; font-weight: 700; color: #fff; text-align: center; margin: 0; }
-  .mnemonic-subtitle { font-size: 0.82rem; color: #777; text-align: center; margin: 0; }
+  .mnemonic-warning h3, .mnemonic-show h3, .mnemonic-verify h3, .mnemonic-enter h3 { font-size: 1rem; font-weight: 700; color: var(--accent); text-align: center; margin: 0; }
+  .mnemonic-subtitle { font-size: 0.82rem; color: var(--text-dim); text-align: center; margin: 0; }
   .warning-icon { text-align: center; }
   .warning-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; }
-  .warning-list li { font-size: 0.82rem; color: #ccc; padding: 0.6rem 0.85rem; background: rgba(251,191,36,0.06); border: 1px solid rgba(251,191,36,0.12); border-radius: 8px; line-height: 1.4; }
-  .warning-list li strong { color: #fff; }
+  .warning-list li { font-size: 0.82rem; color: #ccc; padding: 0.6rem 0.85rem; background: rgba(232,185,49,0.06); border: 1px solid rgba(232,185,49,0.12); border-radius: 8px; line-height: 1.4; }
+  .warning-list li strong { color: var(--text); }
   .warning-checkbox {
     display: flex; align-items: flex-start; gap: 0.6rem; cursor: pointer;
-    padding: 0.75rem; border-radius: 10px; border: 1px solid rgba(255,255,255,0.08);
-    background: rgba(255,255,255,0.02); transition: all 0.2s;
+    padding: 0.75rem; border-radius: 10px; border: 1px solid rgba(232,185,49,0.08);
+    background: var(--bg); transition: all 0.2s;
   }
   .warning-checkbox:has(input:checked) { border-color: rgba(34,197,94,0.4); background: rgba(34,197,94,0.06); }
   .warning-checkbox input[type="checkbox"] { width: 18px; height: 18px; margin-top: 1px; flex-shrink: 0; accent-color: #22c55e; cursor: pointer; }
@@ -355,39 +355,39 @@
 
   .mnemonic-grid {
     display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem;
-    padding: 1rem; border-radius: 12px; border: 1px solid rgba(255,255,255,0.08);
+    padding: 1rem; border-radius: 12px; border: 1px solid rgba(232,185,49,0.08);
     background: rgba(0,0,0,0.3); position: relative; transition: filter 0.3s;
   }
   .mnemonic-grid.blurred { filter: blur(6px); user-select: none; }
-  .mnemonic-word { display: flex; align-items: center; gap: 0.4rem; padding: 0.35rem 0.5rem; border-radius: 6px; background: rgba(255,255,255,0.04); }
-  .word-num { font-size: 0.65rem; color: #555; font-weight: 600; min-width: 16px; }
+  .mnemonic-word { display: flex; align-items: center; gap: 0.4rem; padding: 0.35rem 0.5rem; border-radius: 6px; background: rgba(232,185,49,0.04); }
+  .word-num { font-size: 0.65rem; color: var(--text-muted); font-weight: 600; min-width: 16px; }
   .word-text { font-size: 0.85rem; color: #e0e0e0; font-family: 'SF Mono','Fira Code',monospace; }
   .reveal-btn {
     position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 0.5rem;
-    background: transparent; border: none; color: #fbbf24; font-size: 0.9rem; font-weight: 600; cursor: pointer; z-index: 2; filter: none;
+    background: transparent; border: none; color: var(--accent); font-size: 0.9rem; font-weight: 600; cursor: pointer; z-index: 2; filter: none;
   }
   .mnemonic-actions { display: flex; justify-content: center; }
-  .btn-outline { background: transparent; border: 1px solid rgba(255,255,255,0.1); color: #aaa; padding: 0.4rem 1rem; border-radius: 8px; font-size: 0.82rem; cursor: pointer; transition: all 0.2s; }
-  .btn-outline:hover { border-color: rgba(255,255,255,0.2); color: #fff; }
+  .btn-outline { background: transparent; border: 1px solid rgba(232,185,49,0.08); color: #aaa; padding: 0.4rem 1rem; border-radius: 8px; font-size: 0.82rem; cursor: pointer; transition: all 0.2s; }
+  .btn-outline:hover { border-color: rgba(232,185,49,0.15); color: var(--accent); background: rgba(232,185,49,0.05); }
   .btn-sm { font-size: 0.78rem; padding: 0.35rem 0.85rem; }
   .mnemonic-textarea {
-    width: 100%; padding: 0.75rem 1rem; background: rgba(0,0,0,0.3);
-    border: 1px solid rgba(255,255,255,0.08); border-radius: 10px;
+    width: 100%; padding: 0.75rem 1rem; background: var(--bg);
+    border: 1px solid rgba(232,185,49,0.08); border-radius: 10px;
     color: #e0e0e0; font-size: 0.9rem; font-family: 'SF Mono','Fira Code',monospace; resize: none; line-height: 1.6;
   }
-  .mnemonic-textarea:focus { outline: none; border-color: rgba(232,162,48,0.5); box-shadow: 0 0 0 3px rgba(232,162,48,0.08); }
+  .mnemonic-textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(232,185,49,0.1), 0 0 15px rgba(232,185,49,0.05); }
   .mnemonic-textarea::placeholder { color: #444; }
-  .mnemonic-note { font-size: 0.72rem; color: #555; text-align: center; margin: 0; }
-  .mnemonic-back { background: none; border: none; color: #666; font-size: 0.82rem; cursor: pointer; padding: 0.25rem; text-align: center; transition: color 0.2s; }
-  .mnemonic-back:hover { color: #aaa; }
+  .mnemonic-note { font-size: 0.72rem; color: var(--text-muted); text-align: center; margin: 0; }
+  .mnemonic-back { background: none; border: none; color: #666; font-size: 0.82rem; cursor: pointer; padding: 0.25rem; text-align: center; transition: all 0.2s; }
+  .mnemonic-back:hover { color: var(--accent); }
 
   .field { display: flex; flex-direction: column; gap: 0.35rem; margin-bottom: 0.65rem; }
-  .field label { font-size: 0.82rem; color: #888; font-weight: 500; }
+  .field label { font-size: 0.82rem; color: var(--accent); opacity: 0.6; font-weight: 500; text-transform: uppercase; letter-spacing: 0.04em; }
   .field input {
-    padding: 0.75rem 1rem; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08);
+    padding: 0.75rem 1rem; background: var(--bg); border: 1px solid rgba(232,185,49,0.08);
     border-radius: 10px; color: #e0e0e0; font-size: 0.95rem; transition: all 0.2s;
   }
-  .field input:focus { outline: none; border-color: rgba(232,162,48,0.5); background: rgba(232,162,48,0.04); box-shadow: 0 0 0 3px rgba(232,162,48,0.08); }
+  .field input:focus { outline: none; border-color: var(--accent); background: rgba(232,185,49,0.04); box-shadow: 0 0 0 3px rgba(232,185,49,0.1), 0 0 15px rgba(232,185,49,0.05); }
   .field input::placeholder { color: #444; }
 
   .error-msg {
@@ -398,7 +398,7 @@
 
   .toggle-mode {
     text-align: center; margin-top: 1.5rem; padding-top: 1.5rem;
-    border-top: 1px solid rgba(255,255,255,0.04); font-size: 0.88rem; color: #666;
+    border-top: 1px solid rgba(232,185,49,0.08); font-size: 0.88rem; color: #666;
     display: flex; gap: 0.4rem; justify-content: center;
   }
   .link-btn { background: none; border: none; color: var(--accent); font-size: 0.88rem; font-weight: 600; cursor: pointer; padding: 0; transition: color 0.2s; }
