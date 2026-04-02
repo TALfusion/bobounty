@@ -90,8 +90,8 @@
       const amountE8s = BigInt(Math.floor(draft.amount * 1e8));
       const bondE8s = BigInt(Math.floor(calcProposerBond(draft.amount) * 1e8));
       const totalE8s = amountE8s + bondE8s;
-      // Add transfer fee buffer (0.0002 ICP for approve + transfer_from fees)
-      const approveAmount = totalE8s + 20_000n;
+      // Fee buffer: approve fee (10_000) + transfer_from fee (10_000) + safety margin
+      const approveAmount = totalE8s + 30_000n;
 
       // Step 1: Get canister principal and approve
       const canisterPrincipal = await backend.get_canister_principal();

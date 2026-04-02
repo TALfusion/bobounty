@@ -20,9 +20,11 @@
   let total = $derived(calcTotalCost(draft.amount || 0));
   let minEval = $derived(calcMinEvaluators(draft.amount || 0));
   let isSmall = $derived(draft.amount > 0 && draft.amount < 1);
+  const FEE_BUFFER_ICP = 0.0003; // approve + transfer_from fees
   let balanceIcp = $derived(userBalance != null ? userBalance / 1e8 : null);
-  let insufficient = $derived(balanceIcp != null && total > 0 && total > balanceIcp);
-  let shortfall = $derived(insufficient ? (total - balanceIcp).toFixed(4) : 0);
+  let totalWithFees = $derived(total + FEE_BUFFER_ICP);
+  let insufficient = $derived(balanceIcp != null && total > 0 && totalWithFees > balanceIcp);
+  let shortfall = $derived(insufficient ? (totalWithFees - balanceIcp).toFixed(4) : 0);
 
   $effect(() => { onvalidate(amountResult.valid); });
 </script>

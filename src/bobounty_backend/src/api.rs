@@ -5,6 +5,8 @@ use std::collections::HashMap;
 use crate::state::*;
 use crate::types::*;
 
+const MAX_FAILED_TRANSFERS_PER_BOUNTY: usize = 50;
+
 fn record_failed_transfers_with_amounts(
     bounty_id: BountyId,
     payouts: &[(Principal, u64)],
@@ -24,6 +26,10 @@ fn record_failed_transfers_with_amounts(
         with_state_mut(|state| {
             if let Some(bounty) = state.bounties.get_mut(&bounty_id) {
                 bounty.failed_transfers.extend(failures);
+                if bounty.failed_transfers.len() > MAX_FAILED_TRANSFERS_PER_BOUNTY {
+                    let excess = bounty.failed_transfers.len() - MAX_FAILED_TRANSFERS_PER_BOUNTY;
+                    bounty.failed_transfers.drain(..excess);
+                }
             }
         });
     }
@@ -32,6 +38,15 @@ fn record_failed_transfers_with_amounts(
 fn require_authenticated() -> Principal {
     let caller = ic_cdk::api::msg_caller();
     assert!(caller != Principal::anonymous(), "Authentication required");
+    caller
+}
+
+fn require_admin() -> Principal {
+    let caller = require_authenticated();
+    assert!(
+        ic_cdk::api::is_controller(&caller),
+        "Admin access required"
+    );
     caller
 }
 
@@ -336,9 +351,9 @@ fn commit(bounty_id: BountyId, hash: Vec<u8>) {
         assert!(caller != bounty.creator, "Creator cannot submit solutions");
         assert!(!bounty.commitments.contains_key(&caller), "Already committed");
 
-        assert!(hash.len() >= 32, "Hash must be at least 32 bytes");
+        assert!(hash.len() == 32, "Hash must be exactly 32 bytes");
         let mut h = [0u8; 32];
-        h.copy_from_slice(&hash[..32]);
+        h.copy_from_slice(&hash);
 
         bounty.commitments.insert(
             caller,
@@ -1200,7 +1215,7 @@ fn list_suggestions() -> Vec<Suggestion> {
 
 #[ic_cdk::update]
 fn resolve_suggestion(id: u64, approve: bool) {
-    require_authenticated();
+    require_admin();
     with_state_mut(|state| {
         if let Some(s) = state.suggestions.iter_mut().find(|s| s.id == id) {
             s.status = if approve { "approved".to_string() } else { "rejected".to_string() };
@@ -1463,6 +1478,10 @@ async fn retry_failed_transfers(bounty_id: BountyId) {
         with_state_mut(|state| {
             if let Some(bounty) = state.bounties.get_mut(&bounty_id) {
                 bounty.failed_transfers.extend(still_failed);
+                if bounty.failed_transfers.len() > MAX_FAILED_TRANSFERS_PER_BOUNTY {
+                    let excess = bounty.failed_transfers.len() - MAX_FAILED_TRANSFERS_PER_BOUNTY;
+                    bounty.failed_transfers.drain(..excess);
+                }
             }
         });
     }
