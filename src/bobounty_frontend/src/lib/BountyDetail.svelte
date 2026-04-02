@@ -1,21 +1,29 @@
 <script>
-  import { shortPrincipal, formatICP, e8sToUsd, icpPrice } from '$lib/utils.js';
+  import { shortPrincipal, principalToString, tokenPrices, tokenAmountToUsd } from '$lib/utils.js';
+  import { TOKENS, parseTokenId, formatTokenAmount } from '$lib/tokens.js';
   import SubmitSolution from '$lib/SubmitSolution.svelte';
 
-  import { principalToString } from '$lib/utils.js';
+  import { onDestroy } from 'svelte';
 
-  let price = $state(null);
-  icpPrice.subscribe(v => price = v);
+  let prices = $state({});
+  const unsubPrice = tokenPrices.subscribe(v => prices = v);
+  onDestroy(() => {
+    unsubPrice();
+    if (coverUrl) URL.revokeObjectURL(coverUrl);
+  });
 
   let { bounty, backend, onback, principal } = $props();
 
   let b = $state(bounty);
   let error = $state("");
   let success = $state("");
+  let actionLoading = $state("");
   let coverUrl = $state(null);
 
   // Load bounty cover image
   $effect(() => {
+    // Revoke previous URL before loading new one
+    if (coverUrl) { URL.revokeObjectURL(coverUrl); coverUrl = null; }
     (async () => {
       try {
         const bytes = await backend.get_bounty_image(b.id);
@@ -93,35 +101,38 @@
 
   // FirstAccepted: accept/reject
   async function doAcceptSubmission(submitter) {
-    error = ""; success = "";
+    error = ""; success = ""; actionLoading = "accept";
     try {
       await backend.accept_submission(b.id, submitter);
       success = "Submission accepted! Bounty settled.";
       await refresh();
     } catch (e) { error = e.message || String(e); }
+    actionLoading = "";
   }
 
   async function doRejectSubmission(submitter) {
-    error = ""; success = "";
+    error = ""; success = ""; actionLoading = "reject";
     try {
       await backend.reject_submission(b.id, submitter);
       success = "Submission rejected.";
       await refresh();
     } catch (e) { error = e.message || String(e); }
+    actionLoading = "";
   }
 
   // Continuous: pay submission
   let payAmounts = $state({});
   async function doPaySubmission(submitter) {
-    error = ""; success = "";
+    error = ""; success = ""; actionLoading = "pay";
     const key = principalToString(submitter);
     const amount = payAmounts[key];
-    if (!amount || amount <= 0) { error = "Enter an amount"; return; }
+    if (!amount || amount <= 0) { error = "Enter an amount"; actionLoading = ""; return; }
     try {
       await backend.pay_submission(b.id, submitter, BigInt(Math.floor(amount * 1e8)));
-      success = `Paid ${amount} ICP!`;
+      success = `Paid ${amount} ${TOKENS[tokenKey].symbol}!`;
       await refresh();
     } catch (e) { error = e.message || String(e); }
+    actionLoading = "";
   }
 
   function getBountyType() {
@@ -179,30 +190,33 @@
   }
 
   async function doChallenge() {
-    error = ""; success = "";
+    error = ""; success = ""; actionLoading = "challenge";
     try {
       await backend.challenge(b.id);
       success = "Challenge submitted!";
       await refresh();
     } catch (e) { error = e.message; }
+    actionLoading = "";
   }
 
   async function doFinalize() {
-    error = ""; success = "";
+    error = ""; success = ""; actionLoading = "finalize";
     try {
       await backend.finalize_no_challenge(b.id);
       success = "Bounty finalized!";
       await refresh();
     } catch (e) { error = e.message; }
+    actionLoading = "";
   }
 
   async function doAcceptEvaluation() {
-    error = ""; success = "";
+    error = ""; success = ""; actionLoading = "acceptEval";
     try {
       await backend.accept_evaluation(b.id);
       success = "Accepted! You are now an evaluator for this bounty.";
       await refresh();
     } catch (e) { error = e.message; }
+    actionLoading = "";
   }
 
   // ── Evaluation form state ──
@@ -289,6 +303,7 @@
 
   let phase = $derived(getPhaseKey(b));
   let phaseDeadline = $derived(getDeadlineFromPhase(b));
+  let tokenKey = $derived(parseTokenId(b.token));
 </script>
 
 <div class="detail">
@@ -305,8 +320,8 @@
       <h2>Bounty #{Number(b.id)}</h2>
     </div>
     <div class="detail-amount">
-      {formatICP(b.amount)} ICP
-      {#if price != null}<span class="detail-usd">{e8sToUsd(b.amount, price)}</span>{/if}
+      {formatTokenAmount(b.amount, tokenKey)} {TOKENS[tokenKey].symbol}
+      {#if prices[tokenKey] != null}<span class="detail-usd">{tokenAmountToUsd(b.amount, tokenKey, prices)}</span>{/if}
     </div>
   </div>
 
@@ -326,7 +341,7 @@
     </div>
     <div class="info-item">
       <span class="info-label">Proposer Bond</span>
-      <span class="info-value">{formatICP(b.proposer_bond)} ICP {#if price != null}<span class="detail-usd-sm">{e8sToUsd(b.proposer_bond, price)}</span>{/if}</span>
+      <span class="info-value">{formatTokenAmount(b.proposer_bond, tokenKey)} {TOKENS[tokenKey].symbol} {#if prices[tokenKey] != null}<span class="detail-usd-sm">{tokenAmountToUsd(b.proposer_bond, tokenKey, prices)}</span>{/if}</span>
     </div>
     <div class="info-item">
       <span class="info-label">Submissions</span>
@@ -347,18 +362,18 @@
             <!-- Creator actions for FirstAccepted -->
             {#if isCreator && bountyType === "FirstAccepted" && phase === "Commit" && commitment.revealed}
               <div class="row-actions">
-                <button class="btn-sm accept" onclick={() => doAcceptSubmission(sub)}>Accept</button>
-                <button class="btn-sm reject" onclick={() => doRejectSubmission(sub)}>Reject</button>
+                <button class="btn-sm accept" onclick={() => doAcceptSubmission(sub)} disabled={!!actionLoading}>{actionLoading === "accept" ? "Accepting..." : "Accept"}</button>
+                <button class="btn-sm reject" onclick={() => doRejectSubmission(sub)} disabled={!!actionLoading}>{actionLoading === "reject" ? "Rejecting..." : "Reject"}</button>
               </div>
             {/if}
             <!-- Creator actions for Continuous -->
             {#if isCreator && bountyType === "Continuous" && phase === "Commit" && commitment.revealed}
               <div class="row-actions">
-                <input type="number" class="pay-input" step="0.01" placeholder="ICP"
+                <input type="number" class="pay-input" step="0.01" placeholder={TOKENS[tokenKey].symbol}
                   bind:value={payAmounts[principalToString(sub)]}
                 />
-                <button class="btn-sm accept" onclick={() => doPaySubmission(sub)}>Pay</button>
-                <button class="btn-sm reject" onclick={() => doRejectSubmission(sub)}>Reject</button>
+                <button class="btn-sm accept" onclick={() => doPaySubmission(sub)} disabled={!!actionLoading}>{actionLoading === "pay" ? "Paying..." : "Pay"}</button>
+                <button class="btn-sm reject" onclick={() => doRejectSubmission(sub)} disabled={!!actionLoading}>{actionLoading === "reject" ? "Rejecting..." : "Reject"}
               </div>
             {/if}
           </div>
@@ -381,7 +396,7 @@
   {#if showProposeForm}
     <div class="section propose-section">
       <h3>Evaluate Submissions</h3>
-      <p class="section-desc">Score each submission (0-100) and set reward distribution. Total must not exceed {formatICP(b.amount)} ICP.</p>
+      <p class="section-desc">Score each submission (0-100) and set reward distribution. Total must not exceed {formatTokenAmount(b.amount, tokenKey)} {TOKENS[tokenKey].symbol}.</p>
 
       {#each revealedSubmitters as sub}
         {@const key = principalToString(sub)}
@@ -404,7 +419,7 @@
                 value={Number(proposeDist[key] || 0) / 1e8}
                 oninput={(e) => { proposeDist[key] = Math.floor(parseFloat(e.target.value || 0) * 1e8); proposeDist = proposeDist; }}
               />
-              <span class="reward-suffix">ICP</span>
+              <span class="reward-suffix">{TOKENS[tokenKey].symbol}</span>
             </div>
           </div>
         </div>
@@ -413,7 +428,7 @@
       <div class="propose-footer">
         <button class="btn-ghost auto-btn" onclick={autoDistribute}>Auto-distribute by scores</button>
         <div class="propose-total">
-          Total: {(Object.values(proposeDist).reduce((s, v) => s + Number(v), 0) / 1e8).toFixed(2)} / {formatICP(b.amount)} ICP
+          Total: {(Object.values(proposeDist).reduce((s, v) => s + Number(v), 0) / Math.pow(10, TOKENS[tokenKey].decimals)).toFixed(TOKENS[tokenKey].decimals <= 8 ? 4 : 6)} / {formatTokenAmount(b.amount, tokenKey)} {TOKENS[tokenKey].symbol}
         </div>
       </div>
 
@@ -540,7 +555,7 @@
         {#each b.payouts as [principal, amount]}
           <div class="table-row">
             <span class="mono">{shortPrincipal(principal)}</span>
-            <span class="payout">{formatICP(amount)} ICP {#if price != null}<span class="detail-usd-sm">{e8sToUsd(amount, price)}</span>{/if}</span>
+            <span class="payout">{formatTokenAmount(amount, tokenKey)} {TOKENS[tokenKey].symbol} {#if prices[tokenKey] != null}<span class="detail-usd-sm">{tokenAmountToUsd(amount, tokenKey, prices)}</span>{/if}</span>
           </div>
         {/each}
       </div>
@@ -555,11 +570,11 @@
       </button>
     {/if}
     {#if phase === "ChallengeWindow"}
-      <button class="btn-danger" onclick={doChallenge}>Challenge</button>
-      <button class="btn-ghost" onclick={doFinalize}>Finalize (no challenge)</button>
+      <button class="btn-danger" onclick={doChallenge} disabled={!!actionLoading}>{actionLoading === "challenge" ? "Challenging..." : "Challenge"}</button>
+      <button class="btn-ghost" onclick={doFinalize} disabled={!!actionLoading}>{actionLoading === "finalize" ? "Finalizing..." : "Finalize (no challenge)"}</button>
     {/if}
     {#if phase === "EvaluatorAcceptance"}
-      <button class="btn-primary" onclick={doAcceptEvaluation}>Accept Evaluation</button>
+      <button class="btn-primary" onclick={doAcceptEvaluation} disabled={!!actionLoading}>{actionLoading === "acceptEval" ? "Accepting..." : "Accept Evaluation"}</button>
     {/if}
     <button class="btn-ghost" onclick={refresh}>Refresh</button>
   </div>

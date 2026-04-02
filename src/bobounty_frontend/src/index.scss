@@ -60,3 +60,6 @@ input, select, textarea { font-family: inherit; outline: none; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: #252530; border-radius: 3px; }
 ::-webkit-scrollbar-thumb:hover { background: #333; }
+
+/* Mobile adaptation — all rules inside @media, desktop unchanged */
+@import './mobile.scss';

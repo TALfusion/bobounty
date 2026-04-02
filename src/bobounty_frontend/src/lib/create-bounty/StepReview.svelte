@@ -3,12 +3,17 @@
     formatICP, formatDateTime, PROPOSER_BOND_PCT, CHALLENGER_BOND_PCT,
     EVALUATOR_BOND_PCT, CHALLENGE_WINDOW_HOURS, calcChallengerBond, calcEvaluatorBond
   } from './bounty-utils.js';
-  import { icpPrice, icpToUsd } from '$lib/utils.js';
+  import { TOKENS } from '$lib/tokens.js';
+  import { tokenPrices, humanAmountToUsd } from '$lib/utils.js';
+  import { onDestroy } from 'svelte';
 
   let { draft, resolvedCategory, proposerBond, totalCost, minEvaluators, submitError, selectedType, needsDeadline, onEditStep } = $props();
 
-  let price = $state(null);
-  icpPrice.subscribe(v => price = v);
+  let prices = $state({});
+  const unsubPrices = tokenPrices.subscribe(v => prices = v);
+  onDestroy(() => unsubPrices());
+
+  let tokenId = $derived(draft.token || 'ICP');
 
   let phases = $derived.by(() => {
     if (!draft.deadlineDate) return [];
@@ -55,29 +60,29 @@
   <div class="section">
     <div class="section-header">
       <span class="section-title">Cost Breakdown</span>
-      <button class="edit-link" onclick={() => onEditStep(3)}>Edit</button>
+      <button class="edit-link" onclick={() => onEditStep(4)}>Edit</button>
     </div>
     <div class="finance-grid">
       <div class="fin-row">
         <span>Bounty Amount</span>
-        <span class="fin-val">{formatICP(draft.amount)} ICP {#if price != null}<span class="fin-usd">{icpToUsd(draft.amount, price)}</span>{/if}</span>
+        <span class="fin-val">{formatICP(draft.amount)} {TOKENS[tokenId].symbol} {#if humanAmountToUsd(draft.amount, tokenId, prices) != null}<span class="fin-usd">{humanAmountToUsd(draft.amount, tokenId, prices)}</span>{/if}</span>
       </div>
       <div class="fin-row dim">
         <span>Proposer Bond ({PROPOSER_BOND_PCT}%)</span>
-        <span>{formatICP(proposerBond)} ICP {#if price != null}<span class="fin-usd">{icpToUsd(proposerBond, price)}</span>{/if}</span>
+        <span>{formatICP(proposerBond)} {TOKENS[tokenId].symbol} {#if humanAmountToUsd(proposerBond, tokenId, prices) != null}<span class="fin-usd">{humanAmountToUsd(proposerBond, tokenId, prices)}</span>{/if}</span>
       </div>
       <div class="fin-divider"></div>
       <div class="fin-row total">
         <span>Total Cost</span>
-        <span>{formatICP(totalCost)} ICP {#if price != null}<span class="fin-usd">{icpToUsd(totalCost, price)}</span>{/if}</span>
+        <span>{formatICP(totalCost)} {TOKENS[tokenId].symbol} {#if humanAmountToUsd(totalCost, tokenId, prices) != null}<span class="fin-usd">{humanAmountToUsd(totalCost, tokenId, prices)}</span>{/if}</span>
       </div>
       <div class="fin-row dim small">
         <span>Challenger Bond ({CHALLENGER_BOND_PCT}%)</span>
-        <span>{formatICP(calcChallengerBond(draft.amount))} ICP {#if price != null}<span class="fin-usd">{icpToUsd(calcChallengerBond(draft.amount), price)}</span>{/if}</span>
+        <span>{formatICP(calcChallengerBond(draft.amount))} {TOKENS[tokenId].symbol} {#if humanAmountToUsd(calcChallengerBond(draft.amount), tokenId, prices) != null}<span class="fin-usd">{humanAmountToUsd(calcChallengerBond(draft.amount), tokenId, prices)}</span>{/if}</span>
       </div>
       <div class="fin-row dim small">
         <span>Evaluator Bond ({EVALUATOR_BOND_PCT}%)</span>
-        <span>{formatICP(calcEvaluatorBond(draft.amount))} ICP {#if price != null}<span class="fin-usd">{icpToUsd(calcEvaluatorBond(draft.amount), price)}</span>{/if}</span>
+        <span>{formatICP(calcEvaluatorBond(draft.amount))} {TOKENS[tokenId].symbol} {#if humanAmountToUsd(calcEvaluatorBond(draft.amount), tokenId, prices) != null}<span class="fin-usd">{humanAmountToUsd(calcEvaluatorBond(draft.amount), tokenId, prices)}</span>{/if}</span>
       </div>
       <div class="fin-row dim small">
         <span>Min Evaluators</span>
@@ -91,7 +96,7 @@
     <div class="section">
       <div class="section-header">
         <span class="section-title">Timeline</span>
-        <button class="edit-link" onclick={() => onEditStep(4)}>Edit</button>
+        <button class="edit-link" onclick={() => onEditStep(5)}>Edit</button>
       </div>
       <div class="timeline">
         {#each phases as phase, i}

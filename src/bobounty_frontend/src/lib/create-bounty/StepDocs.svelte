@@ -334,7 +334,7 @@
       Type <kbd>/</kbd> for commands &middot; Select text to format
     </div>
 
-  {:else}
+  {:else if mode === 'files'}
     <!-- Files -->
     <div class="files-area"
       ondrop={handleDrop}
