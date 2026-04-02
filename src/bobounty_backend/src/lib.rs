@@ -50,8 +50,14 @@ fn post_upgrade() {
     let restored: state::State = match candid::decode_one(&bytes) {
         Ok(s) => s,
         Err(e) => {
-            ic_cdk::println!("Warning: failed to decode state ({}), starting fresh", e);
-            return; // keep default state
+            // CRITICAL: Do NOT silently start fresh — that would wipe all user data.
+            // Trap so the upgrade fails and the previous version is preserved.
+            ic_cdk::trap(&format!(
+                "CRITICAL: Failed to decode state from stable memory: {}. \
+                 Upgrade aborted to prevent data loss. \
+                 Fix the deserialization issue before retrying.",
+                e
+            ));
         }
     };
 
@@ -64,6 +70,16 @@ fn post_upgrade() {
     with_state(|state| {
         for (&id, bounty) in &state.bounties {
             match bounty.phase {
+                types::BountyPhase::ChallengeWindow { deadline } => {
+                    if bounty.challenger.is_none() {
+                        let delay = deadline.saturating_sub(now);
+                        let bid = id;
+                        ic_cdk_timers::set_timer(
+                            std::time::Duration::from_nanos(delay),
+                            async move { api::auto_finalize_no_challenge(bid); },
+                        );
+                    }
+                }
                 types::BountyPhase::EvaluatorAcceptance { deadline } => {
                     let delay = deadline.saturating_sub(now);
                     let bid = id;

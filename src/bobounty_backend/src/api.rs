@@ -123,7 +123,7 @@ async fn create_bounty(
 
     let proposer_bond = match bt {
         BountyType::Continuous => 0,
-        _ => amount * PROPOSER_BOND_PCT / 100,
+        _ => (amount * PROPOSER_BOND_PCT / 100).max(MIN_BOND_E8S),
     };
     let required = amount + proposer_bond;
     crate::ledger::collect_via_icrc2(&caller, required)
@@ -457,7 +457,30 @@ fn propose_evaluation(
         bounty.phase = BountyPhase::ChallengeWindow {
             deadline: now + CHALLENGE_WINDOW_NS,
         };
+
+        // Schedule auto-finalize timer for when challenge window expires
+        let bid = bounty_id;
+        ic_cdk_timers::set_timer(
+            std::time::Duration::from_nanos(CHALLENGE_WINDOW_NS),
+            async move { auto_finalize_no_challenge(bid); },
+        );
     });
+}
+
+/// Auto-finalize bounty if challenge window expired with no challenge.
+/// Called by timer — does not require authentication.
+pub fn auto_finalize_no_challenge(bounty_id: BountyId) {
+    let should_finalize = with_state(|state| {
+        state.bounties.get(&bounty_id).map_or(false, |b| {
+            matches!(b.phase, BountyPhase::ChallengeWindow { deadline } if ic_cdk::api::time() >= deadline)
+                && b.challenger.is_none()
+        })
+    });
+    if should_finalize {
+        ic_cdk::spawn(async move {
+            do_finalize_no_challenge(bounty_id).await;
+        });
+    }
 }
 
 // ══════════════════════════════════════════════
@@ -484,7 +507,7 @@ async fn challenge(bounty_id: BountyId) {
             "Only submitters can challenge"
         );
 
-        bounty.amount * CHALLENGER_BOND_PCT / 100
+        (bounty.amount * CHALLENGER_BOND_PCT / 100).max(MIN_BOND_E8S)
     });
 
     // Collect challenger bond deposit
@@ -501,11 +524,16 @@ async fn challenge(bounty_id: BountyId) {
     with_state_mut(|state| {
         let bounty = state.bounties.get(&bounty_id).unwrap_or_else(|| ic_cdk::trap("Bounty not found"));
 
-        // Re-validate: phase may have changed during async gap
-        if !matches!(bounty.phase, BountyPhase::ChallengeWindow { .. }) {
-            ic_cdk::trap("Bounty phase changed during VRF call");
+        // Re-validate: phase may have changed during async gap — refund if so
+        if !matches!(bounty.phase, BountyPhase::ChallengeWindow { .. }) || bounty.challenger.is_some() {
+            // Refund the challenger bond asynchronously
+            let refund_amount = challenger_bond_amount;
+            let refund_to = caller;
+            ic_cdk::spawn(async move {
+                let _ = crate::ledger::send_icp(&refund_to, refund_amount).await;
+            });
+            ic_cdk::trap("Challenge no longer valid (phase changed or already challenged), bond refunded");
         }
-        assert!(bounty.challenger.is_none(), "Already challenged");
 
         // Select evaluators from pool
         let eligible = get_eligible_evaluators(state, bounty);
@@ -515,7 +543,7 @@ async fn challenge(bounty_id: BountyId) {
         // Now mutate
         let bounty = state.bounties.get_mut(&bounty_id).unwrap();
 
-        let challenger_bond = bounty.amount * CHALLENGER_BOND_PCT / 100;
+        let challenger_bond = (bounty.amount * CHALLENGER_BOND_PCT / 100).max(MIN_BOND_E8S);
         bounty.challenger = Some(caller);
         bounty.challenger_bond = challenger_bond;
         bounty.invited_evaluators = selected;
@@ -540,27 +568,34 @@ async fn challenge(bounty_id: BountyId) {
 
 #[ic_cdk::update]
 async fn finalize_no_challenge(bounty_id: BountyId) {
-    require_authenticated(); // block anonymous callers
+    require_authenticated();
+    do_finalize_no_challenge(bounty_id).await;
+}
 
-    let (payouts, proposer_bond, creator) = with_state_mut(|state| {
-        let bounty = state.bounties.get_mut(&bounty_id).unwrap_or_else(|| ic_cdk::trap("Bounty not found"));
+async fn do_finalize_no_challenge(bounty_id: BountyId) {
+    let result = with_state_mut(|state| {
+        let bounty = state.bounties.get_mut(&bounty_id)?;
 
         if let BountyPhase::ChallengeWindow { deadline } = bounty.phase {
-            assert!(
-                ic_cdk::api::time() >= deadline,
-                "Challenge window not expired yet"
-            );
+            if ic_cdk::api::time() < deadline {
+                return None;
+            }
         } else {
-            ic_cdk::trap("Not in challenge window");
+            return None;
         }
 
-        let eval = bounty.proposed_eval.as_ref().unwrap_or_else(|| ic_cdk::trap("No proposed evaluation"));
+        let eval = bounty.proposed_eval.as_ref()?;
         bounty.payouts = eval.distribution.clone();
         bounty.phase = BountyPhase::Settled;
 
         let transfers: Vec<(Principal, u64)> = bounty.payouts.iter().map(|(&p, &a)| (p, a)).collect();
-        (transfers, bounty.proposer_bond, bounty.creator)
+        Some((transfers, bounty.proposer_bond, bounty.creator))
     });
+
+    let (payouts, proposer_bond, creator) = match result {
+        Some(r) => r,
+        None => return,
+    };
 
     // Execute payouts
     let results = crate::ledger::send_icp_batch(&payouts).await;
@@ -625,7 +660,7 @@ async fn accept_evaluation(bounty_id: BountyId) {
         }
         assert!(bounty.invited_evaluators.contains(&caller), "Not an invited evaluator");
         assert!(!bounty.evaluators.contains(&caller), "Already accepted");
-        bounty.amount * EVALUATOR_BOND_PCT / 100
+        (bounty.amount * EVALUATOR_BOND_PCT / 100).max(MIN_BOND_E8S)
     });
 
     // Collect evaluator bond
@@ -753,6 +788,19 @@ fn submit_evaluation(
             !bounty.evaluator_reports.contains_key(&caller),
             "Already submitted"
         );
+
+        // Validate scores are for actual revealed submitters
+        let revealed_submitters: Vec<Principal> = bounty.commitments.iter()
+            .filter(|(_, c)| c.revealed)
+            .map(|(p, _)| *p)
+            .collect();
+        for (submitter, score) in &scores {
+            assert!(
+                revealed_submitters.contains(submitter),
+                "Score for non-existent or unrevealed submitter"
+            );
+            assert!(*score <= 100, "Score must be 0-100");
+        }
 
         // Validate predictions sum to ~1.0
         for (_, preds) in &predictions {
@@ -1508,7 +1556,7 @@ fn get_reputation_map(principal: Principal) -> Vec<(String, f64)> {
 
 #[ic_cdk::update]
 fn set_test_mode(enabled: bool) {
-    require_authenticated();
+    require_admin();
     with_state_mut(|state| {
         state.test_mode = enabled;
     });
@@ -1522,7 +1570,7 @@ fn is_test_mode() -> bool {
 /// Reset all state (test mode only). Wipes bounties, profiles, reputation, evaluator pool.
 #[ic_cdk::update]
 fn reset_state() {
-    require_authenticated();
+    require_admin();
     assert!(crate::state::is_test_mode(), "Only available in test mode");
     with_state_mut(|state| {
         state.next_bounty_id = 0;
@@ -1538,7 +1586,7 @@ fn reset_state() {
 /// Makes challenge windows, acceptance windows, and BTS deadlines expire immediately.
 #[ic_cdk::update]
 fn expire_bounty_deadline(bounty_id: BountyId) {
-    require_authenticated();
+    require_admin();
     assert!(crate::state::is_test_mode(), "Only available in test mode");
     let now = ic_cdk::api::time();
     with_state_mut(|state| {

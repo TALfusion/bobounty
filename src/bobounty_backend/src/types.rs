@@ -2,13 +2,90 @@ use candid::{CandidType, Deserialize, Principal};
 use std::collections::HashMap;
 
 pub type BountyId = u64;
-pub type Tokens = u64; // e8s (1 ICP = 100_000_000 e8s)
+pub type Tokens = u64; // smallest unit of each token
+
+// ── Supported tokens ──
+
+#[derive(CandidType, Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum TokenId {
+    ICP,
+    #[serde(alias = "ckBTC")]
+    CkBTC,
+    #[serde(alias = "ckETH")]
+    CkETH,
+    #[serde(alias = "ckUSDT")]
+    CkUSDT,
+}
+
+impl Default for TokenId {
+    fn default() -> Self {
+        TokenId::ICP
+    }
+}
+
+impl TokenId {
+    pub fn from_str(s: &str) -> Option<Self> {
+        match s {
+            "ICP" => Some(TokenId::ICP),
+            "ckBTC" | "CkBTC" => Some(TokenId::CkBTC),
+            "ckETH" | "CkETH" => Some(TokenId::CkETH),
+            "ckUSDT" | "CkUSDT" => Some(TokenId::CkUSDT),
+            _ => None,
+        }
+    }
+
+    pub fn symbol(&self) -> &'static str {
+        match self {
+            TokenId::ICP => "ICP",
+            TokenId::CkBTC => "ckBTC",
+            TokenId::CkETH => "ckETH",
+            TokenId::CkUSDT => "ckUSDT",
+        }
+    }
+}
+
+pub struct TokenConfig {
+    pub ledger_canister_id: Principal,
+    pub symbol: &'static str,
+    pub decimals: u8,
+    pub transfer_fee: u64,
+}
+
+pub fn token_config(token: &TokenId) -> TokenConfig {
+    match token {
+        TokenId::ICP => TokenConfig {
+            ledger_canister_id: Principal::from_text("ryjl3-tyaaa-aaaaa-aaaba-cai").unwrap(),
+            symbol: "ICP",
+            decimals: 8,
+            transfer_fee: 10_000,
+        },
+        TokenId::CkBTC => TokenConfig {
+            ledger_canister_id: Principal::from_text("mxzaz-hqaaa-aaaar-qaada-cai").unwrap(),
+            symbol: "ckBTC",
+            decimals: 8,
+            transfer_fee: 10,
+        },
+        TokenId::CkETH => TokenConfig {
+            ledger_canister_id: Principal::from_text("ss2fx-dyaaa-aaaar-qacoq-cai").unwrap(),
+            symbol: "ckETH",
+            decimals: 18,
+            transfer_fee: 2_000_000_000_000,
+        },
+        TokenId::CkUSDT => TokenConfig {
+            ledger_canister_id: Principal::from_text("cngnf-vqaaa-aaaar-qag4q-cai").unwrap(),
+            symbol: "ckUSDT",
+            decimals: 6,
+            transfer_fee: 10_000,
+        },
+    }
+}
 
 // ── System constants ──
 
 pub const PROPOSER_BOND_PCT: u64 = 8;
 pub const CHALLENGER_BOND_PCT: u64 = 10;
 pub const EVALUATOR_BOND_PCT: u64 = 5;
+pub const MIN_BOND_E8S: u64 = 10_000; // 0.0001 ICP — minimum bond to prevent 0 from integer division
 pub const CHALLENGE_WINDOW_NS: u64 = 24 * 60 * 60 * 1_000_000_000; // 24 hours
 pub const EVALUATOR_ACCEPTANCE_NS: u64 = 4 * 60 * 60 * 1_000_000_000; // 4 hours
 pub const EVALUATOR_DEADLINE_NS: u64 = 2 * 60 * 60 * 1_000_000_000; // 2 hours
@@ -80,6 +157,8 @@ pub struct EvaluatorReport {
 pub struct Bounty {
     pub id: BountyId,
     pub bounty_type: BountyType,
+    #[serde(default)]
+    pub token: TokenId,
     pub creator: Principal,
     pub description: String,
     pub category: String,
@@ -118,6 +197,7 @@ impl Bounty {
     pub fn new(
         id: BountyId,
         bounty_type: BountyType,
+        token: TokenId,
         creator: Principal,
         description: String,
         category: String,
@@ -132,6 +212,7 @@ impl Bounty {
         Self {
             id,
             bounty_type,
+            token,
             creator,
             description,
             category,
@@ -234,6 +315,8 @@ pub struct EvaluatorInfo {
 pub struct BountySummary {
     pub id: BountyId,
     pub bounty_type: BountyType,
+    #[serde(default)]
+    pub token: TokenId,
     pub creator: Principal,
     pub creator_nickname: String,
     pub description: String,
