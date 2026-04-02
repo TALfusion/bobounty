@@ -1,0 +1,300 @@
+use candid::{CandidType, Deserialize, Principal};
+use std::collections::HashMap;
+
+pub type BountyId = u64;
+pub type Tokens = u64; // e8s (1 ICP = 100_000_000 e8s)
+
+// ── System constants ──
+
+pub const PROPOSER_BOND_PCT: u64 = 8;
+pub const CHALLENGER_BOND_PCT: u64 = 10;
+pub const EVALUATOR_BOND_PCT: u64 = 5;
+pub const CHALLENGE_WINDOW_NS: u64 = 24 * 60 * 60 * 1_000_000_000; // 24 hours
+pub const EVALUATOR_ACCEPTANCE_NS: u64 = 4 * 60 * 60 * 1_000_000_000; // 4 hours
+pub const EVALUATOR_DEADLINE_NS: u64 = 2 * 60 * 60 * 1_000_000_000; // 2 hours
+pub const BTS_LAMBDA: f64 = 1.0;
+pub const PROPOSER_THRESHOLD_DELTA: f64 = 5.0;
+pub const MIN_EVALUATORS: usize = 5;
+pub const MIN_EVALUATORS_FLOOR: usize = 3;
+pub const EVALUATOR_INVITE_MULTIPLIER: usize = 2;
+pub const INITIAL_REPUTATION: f64 = 0.8;
+pub const REPUTATION_MIN: f64 = 0.0;
+pub const REPUTATION_MAX: f64 = 3.0;
+pub const INACTIVITY_DECAY: f64 = 0.98;
+pub const INACTIVITY_PERIOD_NS: u64 = 30 * 24 * 60 * 60 * 1_000_000_000; // 30 days
+
+// ── Bounty types ──
+
+#[derive(CandidType, Deserialize, Clone, Debug, PartialEq)]
+pub enum BountyType {
+    /// Best of Pool: all submit before deadline, best wins
+    BestOfPool,
+    /// First Accepted: first submission that passes BTS evaluation wins, bounty closes
+    FirstAccepted,
+    /// Continuous: pay per valid submission from a replenishable pool (bug bounties)
+    Continuous,
+}
+
+// ── Bounty lifecycle phases ──
+
+#[derive(CandidType, Deserialize, Clone, Debug, PartialEq)]
+pub enum BountyPhase {
+    Commit,
+    Reveal,
+    ProposedEvaluation,
+    ChallengeWindow { deadline: u64 },
+    EvaluatorAcceptance { deadline: u64 },
+    BtsEvaluation { deadline: u64 },
+    Settled,
+    Cancelled,
+}
+
+// ── Commitment ──
+
+#[derive(CandidType, Deserialize, Clone, Debug)]
+pub struct Commitment {
+    pub hash: [u8; 32],
+    pub revealed: bool,
+    pub solution_data: Option<Vec<u8>>, // ZIP bytes after reveal
+}
+
+// ── Proposed evaluation ──
+
+#[derive(CandidType, Deserialize, Clone, Debug)]
+pub struct ProposedEvaluation {
+    pub scores: HashMap<Principal, u8>, // submitter → score 0..100
+    pub distribution: HashMap<Principal, Tokens>,
+}
+
+// ── BTS evaluator report ──
+
+#[derive(CandidType, Deserialize, Clone, Debug)]
+pub struct EvaluatorReport {
+    pub scores: HashMap<Principal, u8>,          // submission → score 0..100
+    pub predictions: HashMap<Principal, Vec<f64>>, // submission → 101 probabilities
+}
+
+// ── Bounty ──
+
+#[derive(CandidType, Deserialize, Clone, Debug)]
+pub struct Bounty {
+    pub id: BountyId,
+    pub bounty_type: BountyType,
+    pub creator: Principal,
+    pub description: String,
+    pub category: String,
+    pub deadline: u64, // nanosecond timestamp (0 = no deadline for Continuous)
+    pub amount: Tokens,
+    pub proposer_bond: Tokens,
+    pub phase: BountyPhase,
+    pub created_at: u64,
+    pub total_paid: Tokens, // for Continuous: tracks how much has been paid out
+
+    // Commit/Reveal
+    pub commitments: HashMap<Principal, Commitment>,
+
+    // Evaluation
+    pub proposed_eval: Option<ProposedEvaluation>,
+
+    // Challenge
+    pub challenger: Option<Principal>,
+    pub challenger_bond: Tokens,
+
+    // BTS
+    pub invited_evaluators: Vec<Principal>, // candidates selected by VRF
+    pub evaluators: Vec<Principal>,         // those who accepted
+    pub evaluator_bonds: HashMap<Principal, Tokens>,
+    pub evaluator_reports: HashMap<Principal, EvaluatorReport>,
+
+    // Results
+    pub final_scores: HashMap<Principal, f64>,
+    pub payouts: HashMap<Principal, Tokens>,
+
+    // Failed transfers (for retry)
+    pub failed_transfers: Vec<FailedTransfer>,
+}
+
+impl Bounty {
+    pub fn new(
+        id: BountyId,
+        bounty_type: BountyType,
+        creator: Principal,
+        description: String,
+        category: String,
+        deadline: u64,
+        amount: Tokens,
+    ) -> Self {
+        let proposer_bond = match bounty_type {
+            BountyType::Continuous => 0, // no proposer bond for continuous
+            _ => amount * PROPOSER_BOND_PCT / 100,
+        };
+        let phase = BountyPhase::Commit;
+        Self {
+            id,
+            bounty_type,
+            creator,
+            description,
+            category,
+            deadline,
+            amount,
+            proposer_bond,
+            phase,
+            created_at: ic_cdk::api::time(),
+            total_paid: 0,
+            commitments: HashMap::new(),
+            proposed_eval: None,
+            challenger: None,
+            challenger_bond: 0,
+            invited_evaluators: Vec::new(),
+            evaluators: Vec::new(),
+            evaluator_bonds: HashMap::new(),
+            evaluator_reports: HashMap::new(),
+            final_scores: HashMap::new(),
+            payouts: HashMap::new(),
+            failed_transfers: Vec::new(),
+        }
+    }
+
+    pub fn submitters(&self) -> Vec<Principal> {
+        self.commitments.keys().cloned().collect()
+    }
+}
+
+// ── Reputation record ──
+
+#[derive(CandidType, Deserialize, Clone, Debug)]
+pub struct ReputationRecord {
+    pub multiplier: f64,
+    pub last_active: u64, // nanosecond timestamp
+}
+
+// ── User profile ──
+
+#[derive(CandidType, Deserialize, Clone, Debug)]
+pub struct ProfileVisibility {
+    pub show_total_earned: bool,
+    pub show_total_spent: bool,
+    pub show_submitted: bool,
+    pub show_won: bool,
+    pub show_win_rate: bool,
+    pub show_created: bool,
+}
+
+impl Default for ProfileVisibility {
+    fn default() -> Self {
+        Self {
+            show_total_earned: true,
+            show_total_spent: true,
+            show_submitted: true,
+            show_won: true,
+            show_win_rate: true,
+            show_created: true,
+        }
+    }
+}
+
+// ── Suggestions ──
+
+#[derive(CandidType, Deserialize, Clone, Debug)]
+pub struct Suggestion {
+    pub id: u64,
+    pub suggested_by: Principal,
+    pub role: String,             // "hunter" | "evaluator" | "creator"
+    pub suggestion_type: String,  // "category" | "subcategory" | ...
+    pub text: String,
+    pub created_at: u64,
+    pub status: String,           // "pending" | "approved" | "rejected"
+}
+
+// ── Admin stats ──
+
+#[derive(CandidType, Deserialize, Clone, Debug)]
+pub struct AdminStats {
+    pub total_bounties: u64,
+    pub bounties_by_phase: Vec<(String, u64)>,
+    pub bounties_by_type: Vec<(String, u64)>,
+    pub total_volume: Tokens,        // sum of all bounty amounts
+    pub total_earned: Tokens,        // sum of all payouts
+    pub total_evaluators: u64,
+    pub total_submissions: u64,
+    pub total_challenges: u64,
+    pub categories: Vec<(String, u64)>, // category → bounty count
+}
+
+#[derive(CandidType, Deserialize, Clone, Debug)]
+pub struct EvaluatorInfo {
+    pub principal: Principal,
+    pub nickname: String,
+    pub reputation_by_category: Vec<(String, f64)>,
+    pub evaluations_done: u64,
+    pub total_earned: Tokens,
+}
+
+#[derive(CandidType, Deserialize, Clone, Debug)]
+pub struct BountySummary {
+    pub id: BountyId,
+    pub bounty_type: BountyType,
+    pub creator: Principal,
+    pub creator_nickname: String,
+    pub description: String,
+    pub category: String,
+    pub amount: Tokens,
+    pub phase: BountyPhase,
+    pub created_at: u64,
+    pub deadline: u64,
+    pub submission_count: u64,
+    pub evaluator_count: u64,
+    pub total_paid: Tokens,
+    pub challenger: Option<Principal>,
+}
+
+// ── Pagination ──
+
+#[derive(CandidType, Deserialize, Clone, Debug)]
+pub struct ListBountiesRequest {
+    pub offset: u64,
+    pub limit: u64,
+    pub phase_filter: Option<String>,    // "Commit", "Reveal", "Settled", etc.
+    pub category_filter: Option<String>,
+}
+
+#[derive(CandidType, Deserialize, Clone, Debug)]
+pub struct PaginatedSummaries {
+    pub items: Vec<BountySummary>,
+    pub total: u64,
+}
+
+// ── Failed transfer tracking ──
+
+#[derive(CandidType, Deserialize, Clone, Debug)]
+pub struct FailedTransfer {
+    pub to: Principal,
+    pub amount: Tokens,
+    pub error: String,
+}
+
+
+#[derive(CandidType, Deserialize, Clone, Debug)]
+pub struct UserProfile {
+    pub principal: Principal,
+    pub nickname: String,
+    pub avatar_url: String,
+    pub avatar: Option<Vec<u8>>,
+    pub bio: String,
+    pub links: Vec<SocialLink>,
+    pub visibility: ProfileVisibility,
+    pub created_at: u64,
+    // Stats (computed on read)
+    pub total_earned: Tokens,
+    pub total_spent: Tokens,
+    pub bounties_created: u64,
+    pub bounties_submitted: u64,
+    pub bounties_won: u64,
+    pub evaluations_done: u64,
+}
+
+#[derive(CandidType, Deserialize, Clone, Debug)]
+pub struct SocialLink {
+    pub platform: String, // "github" | "linkedin" | "twitter" | "website" | "telegram" | "discord"
+    pub url: String,
+}

@@ -1,3 +1,204 @@
+type BountyId = nat64;
+type Tokens = nat64;
+
+type BountyType = variant {
+    BestOfPool;
+    FirstAccepted;
+    Continuous;
+};
+
+type BountyPhase = variant {
+    Commit;
+    Reveal;
+    ProposedEvaluation;
+    ChallengeWindow : record { deadline : nat64 };
+    EvaluatorAcceptance : record { deadline : nat64 };
+    BtsEvaluation : record { deadline : nat64 };
+    Settled;
+    Cancelled;
+};
+
+type Commitment = record {
+    hash : blob;
+    revealed : bool;
+    solution_data : opt blob;
+};
+
+type ProposedEvaluation = record {
+    scores : vec record { principal; nat8 };
+    distribution : vec record { principal; Tokens };
+};
+
+type EvaluatorReport = record {
+    scores : vec record { principal; nat8 };
+    predictions : vec record { principal; vec float64 };
+};
+
+type Bounty = record {
+    id : BountyId;
+    bounty_type : BountyType;
+    creator : principal;
+    description : text;
+    category : text;
+    deadline : nat64;
+    amount : Tokens;
+    proposer_bond : Tokens;
+    phase : BountyPhase;
+    created_at : nat64;
+    total_paid : Tokens;
+    commitments : vec record { principal; Commitment };
+    proposed_eval : opt ProposedEvaluation;
+    challenger : opt principal;
+    challenger_bond : Tokens;
+    invited_evaluators : vec principal;
+    evaluators : vec principal;
+    evaluator_bonds : vec record { principal; Tokens };
+    evaluator_reports : vec record { principal; EvaluatorReport };
+    final_scores : vec record { principal; float64 };
+    payouts : vec record { principal; Tokens };
+    failed_transfers : vec FailedTransfer;
+};
+
+type ProfileVisibility = record {
+    show_total_earned : bool;
+    show_total_spent : bool;
+    show_submitted : bool;
+    show_won : bool;
+    show_win_rate : bool;
+    show_created : bool;
+};
+
+type SocialLink = record {
+    platform : text;
+    url : text;
+};
+
+type UserProfile = record {
+    "principal" : principal;
+    nickname : text;
+    avatar_url : text;
+    avatar : opt blob;
+    bio : text;
+    links : vec SocialLink;
+    visibility : ProfileVisibility;
+    created_at : nat64;
+    total_earned : Tokens;
+    total_spent : Tokens;
+    bounties_created : nat64;
+    bounties_submitted : nat64;
+    bounties_won : nat64;
+    evaluations_done : nat64;
+};
+
+type AdminStats = record {
+    total_bounties : nat64;
+    bounties_by_phase : vec record { text; nat64 };
+    bounties_by_type : vec record { text; nat64 };
+    total_volume : Tokens;
+    total_earned : Tokens;
+    total_evaluators : nat64;
+    total_submissions : nat64;
+    total_challenges : nat64;
+    categories : vec record { text; nat64 };
+};
+
+type EvaluatorInfo = record {
+    "principal" : principal;
+    nickname : text;
+    reputation_by_category : vec record { text; float64 };
+    evaluations_done : nat64;
+    total_earned : Tokens;
+};
+
+type BountySummary = record {
+    id : BountyId;
+    bounty_type : BountyType;
+    creator : principal;
+    creator_nickname : text;
+    description : text;
+    category : text;
+    amount : Tokens;
+    phase : BountyPhase;
+    created_at : nat64;
+    deadline : nat64;
+    submission_count : nat64;
+    evaluator_count : nat64;
+    total_paid : Tokens;
+    challenger : opt principal;
+};
+
+type Suggestion = record {
+    id : nat64;
+    suggested_by : principal;
+    role : text;
+    suggestion_type : text;
+    text : text;
+    created_at : nat64;
+    status : text;
+};
+
+type FailedTransfer = record {
+    to : principal;
+    amount : Tokens;
+    error : text;
+};
+
+type ListBountiesRequest = record {
+    offset : nat64;
+    limit : nat64;
+    phase_filter : opt text;
+    category_filter : opt text;
+};
+
+type PaginatedSummaries = record {
+    items : vec BountySummary;
+    total : nat64;
+};
+
 service : {
-    "greet": (text) -> (text) query;
-}
+    create_bounty : (text, text, text, nat64, Tokens) -> (BountyId);
+    submit_solution : (BountyId, blob) -> ();
+    commit : (BountyId, blob) -> ();
+    reveal : (BountyId, blob, blob) -> ();
+    propose_evaluation : (BountyId, vec record { principal; nat8 }, vec record { principal; Tokens }) -> ();
+    challenge : (BountyId) -> ();
+    finalize_no_challenge : (BountyId) -> ();
+    submit_evaluation : (BountyId, vec record { principal; nat8 }, vec record { principal; vec float64 }) -> ();
+    settle_bts : (BountyId) -> ();
+    accept_submission : (BountyId, principal) -> ();
+    reject_submission : (BountyId, principal) -> ();
+    pay_submission : (BountyId, principal, Tokens) -> ();
+    cancel_bounty : (BountyId) -> ();
+    register_as_evaluator : (text) -> ();
+    unregister_evaluator : (text) -> ();
+    accept_evaluation : (BountyId) -> ();
+    set_bounty_image : (BountyId, blob) -> (bool);
+    get_bounty_image : (BountyId) -> (blob) query;
+    get_deposit_address : () -> (text) query;
+    get_canister_principal : () -> (principal) query;
+    get_balance : () -> (nat64);
+    get_bounty : (BountyId) -> (opt Bounty) query;
+    list_bounties : () -> (vec record { BountyId; Bounty }) query;
+    get_reputation_multiplier : (principal, text) -> (float64) query;
+    get_evaluator_pool : (text) -> (vec principal) query;
+    get_my_pending_evaluations : () -> (vec nat64) query;
+    update_profile : (text, text, text, ProfileVisibility) -> ();
+    update_avatar : (blob) -> (bool);
+    update_links : (vec SocialLink) -> ();
+    get_profile : (principal) -> (opt UserProfile) query;
+    get_my_profile : () -> (opt UserProfile) query;
+    get_reputation_map : (principal) -> (vec record { text; float64 }) query;
+    get_admin_stats : () -> (AdminStats) query;
+    list_evaluators : () -> (vec EvaluatorInfo) query;
+    list_bounty_summaries : () -> (vec BountySummary) query;
+    list_bounty_summaries_v2 : (ListBountiesRequest) -> (PaginatedSummaries) query;
+    submit_suggestion : (text, text) -> (nat64);
+    list_suggestions : () -> (vec Suggestion) query;
+    resolve_suggestion : (nat64, bool) -> ();
+    retry_failed_transfers : (BountyId) -> ();
+    set_test_mode : (bool) -> ();
+    is_test_mode : () -> (bool) query;
+    reset_state : () -> ();
+    expire_bounty_deadline : (BountyId) -> ();
+    seed_test_bounty : (text, text, text, Tokens, nat8) -> (BountyId);
+};

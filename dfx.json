@@ -1,5 +1,16 @@
 {
   "canisters": {
+    "icp_ledger": {
+      "type": "custom",
+      "candid": "https://raw.githubusercontent.com/dfinity/ic/aba60ffbc46acfc8990bf4d5685c1360bd7026b9/rs/ledger_suite/icp/ledger.did",
+      "wasm": "https://download.dfinity.systems/ic/aba60ffbc46acfc8990bf4d5685c1360bd7026b9/canisters/ledger-canister.wasm.gz",
+      "specified_id": "ryjl3-tyaaa-aaaaa-aaaba-cai",
+      "remote": {
+        "id": {
+          "ic": "ryjl3-tyaaa-aaaaa-aaaba-cai"
+        }
+      }
+    },
     "bobounty_backend": {
       "candid": "src/bobounty_backend/bobounty_backend.did",
       "declarations": {
