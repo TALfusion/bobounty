@@ -32,6 +32,16 @@ pub struct State {
     pub bounty_comments: HashMap<BountyId, Vec<crate::types::BountyComment>>,
     #[serde(default)]
     pub next_comment_id: u64,
+    // Referral system: who referred whom
+    #[serde(default)]
+    pub referrals: HashMap<Principal, crate::types::ReferralInfo>,  // referral → info
+    #[serde(default)]
+    pub referral_earnings: HashMap<Principal, HashMap<String, u64>>, // referrer → token → earned
+    // Promo codes: custom code → owner principal (bidirectional)
+    #[serde(default)]
+    pub promo_codes: HashMap<String, Principal>,      // "VLADIMIR" → principal
+    #[serde(default)]
+    pub principal_to_promo: HashMap<Principal, String>, // principal → "VLADIMIR"
     // Platform fees collected: token_symbol → total accumulated
     #[serde(default)]
     pub platform_fees: HashMap<String, u64>,
@@ -124,20 +134,6 @@ pub fn ensure_reputation(state: &mut State, principal: &Principal, category: &st
         .or_insert(ReputationRecord {
             multiplier: INITIAL_REPUTATION,
             last_active: t,
+            current_streak: 0,
         });
-}
-
-pub fn update_reputation(state: &mut State, principal: &Principal, category: &str, new_m: f64) {
-    let t = now_from_offset(state.time_offset_ns);
-    let record = state
-        .reputation
-        .entry(*principal)
-        .or_default()
-        .entry(category.to_string())
-        .or_insert(ReputationRecord {
-            multiplier: INITIAL_REPUTATION,
-            last_active: t,
-        });
-    record.multiplier = new_m.clamp(REPUTATION_MIN, REPUTATION_MAX);
-    record.last_active = t;
 }

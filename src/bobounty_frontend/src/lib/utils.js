@@ -21,7 +21,9 @@ export const FIAT_CURRENCIES = {
   chf: { code: 'CHF', symbol: 'Fr', name: 'Swiss Franc', locale: 'de-CH' },
 };
 
-const storedFiat = (typeof localStorage !== 'undefined' && localStorage.getItem('bobounty_fiat')) || 'usd';
+const validFiats = Object.keys(FIAT_CURRENCIES);
+const rawFiat = (typeof localStorage !== 'undefined' && localStorage.getItem('bobounty_fiat')) || 'usd';
+const storedFiat = validFiats.includes(rawFiat) ? rawFiat : 'usd';
 export const fiatCurrency = writable(storedFiat);
 fiatCurrency.subscribe(v => {
   if (typeof localStorage !== 'undefined') localStorage.setItem('bobounty_fiat', v);

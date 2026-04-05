@@ -241,6 +241,7 @@ service : {
     time_warp : (nat64) -> ();
     get_time_offset : () -> (nat64) query;
     list_evaluators : () -> (vec EvaluatorInfo) query;
+    list_evaluator_categories : () -> (vec record { text; nat64 }) query;
     list_bounty_summaries : () -> (vec BountySummary) query;
     list_bounty_summaries_v2 : (ListBountiesRequest) -> (PaginatedSummaries) query;
     submit_suggestion : (text, text) -> (nat64);
@@ -252,6 +253,25 @@ service : {
     mark_notifications_read : (vec nat64) -> ();
     mark_all_notifications_read : () -> ();
     get_pending_telegram_notifications : (nat64) -> (vec record { text; Notification }) query;
+    set_referrer : (principal) -> ();
+    set_referrer_by_code : (text) -> ();
+    create_promo_code : (text) -> ();
+    resolve_promo_code : (text) -> (opt principal) query;
+    get_my_promo_code : () -> (opt text) query;
+    get_my_referral_stats : () -> (record {
+        promo_code : opt text;
+        total_referrals : nat64;
+        active_referrals : nat64;
+        total_earned : vec record { text; nat64 };
+        referred_users : vec record {
+            "principal" : principal;
+            nickname : text;
+            registered_at : nat64;
+            bounties_created : nat64;
+            bounties_submitted : nat64;
+        };
+    }) query;
+    get_my_referrer : () -> (opt principal) query;
     post_comment : (BountyId, text) -> ();
     get_comments : (BountyId) -> (vec BountyComment) query;
     set_test_mode : (bool) -> ();

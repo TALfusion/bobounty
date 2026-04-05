@@ -38,17 +38,48 @@ fn bounty_desc_short(b: &Bounty) -> String {
     }
 }
 
-/// Deduct platform fee (8%) from a list of transfers in-place.
-/// Returns total fee deducted. Caller must record in state.platform_fees.
-fn deduct_platform_fee(transfers: &mut Vec<(Principal, u64)>) -> u64 {
-    let mut total_fee: u64 = 0;
-    for (_, amount) in transfers.iter_mut() {
+/// Deduct platform fee (8%) from transfers, split with referrers (50% for 3 months).
+/// Takes pre-extracted referral snapshot to avoid borrow conflicts.
+/// Returns platform fee after referral splits.
+fn deduct_platform_fee_with_referrals(
+    referrals: &HashMap<Principal, crate::types::ReferralInfo>,
+    referral_earnings: &mut HashMap<Principal, HashMap<String, u64>>,
+    platform_fees: &mut HashMap<String, u64>,
+    time_offset_ns: u64,
+    token_symbol: &str,
+    transfers: &mut Vec<(Principal, u64)>,
+) -> u64 {
+    let now = crate::state::now_from_offset(time_offset_ns);
+    let mut total_platform_fee: u64 = 0;
+    let mut referral_payouts: Vec<(Principal, u64)> = Vec::new();
+
+    for (recipient, amount) in transfers.iter_mut() {
         if *amount == 0 { continue; }
         let fee = *amount * PLATFORM_FEE_PCT / 100;
         *amount -= fee;
-        total_fee += fee;
+
+        let referrer_share = if let Some(ref_info) = referrals.get(recipient) {
+            if now < ref_info.registered_at + REFERRAL_DURATION_NS {
+                let share = fee * REFERRAL_SHARE_PCT / 100;
+                referral_payouts.push((ref_info.referred_by, share));
+                *referral_earnings
+                    .entry(ref_info.referred_by)
+                    .or_default()
+                    .entry(token_symbol.to_string())
+                    .or_insert(0) += share;
+                share
+            } else { 0 }
+        } else { 0 };
+
+        total_platform_fee += fee - referrer_share;
     }
-    total_fee
+
+    for (referrer, amount) in referral_payouts {
+        transfers.push((referrer, amount));
+    }
+
+    *platform_fees.entry(token_symbol.to_string()).or_insert(0) += total_platform_fee;
+    total_platform_fee
 }
 
 fn record_failed_transfers_with_amounts(
@@ -108,27 +139,36 @@ fn require_admin() -> Principal {
 //  VRF Helpers
 // ══════════════════════════════════════════════
 
-fn fisher_yates_select(candidates: &[Principal], n: usize, seed: &[u8]) -> Vec<Principal> {
-    let mut pool = candidates.to_vec();
-    let count = n.min(pool.len());
+/// RBTS weighted selection: higher reputation = quadratically higher chance.
+/// Uses reservoir-style weighted sampling with VRF seed.
+fn weighted_select(candidates: &[(Principal, f64)], n: usize, seed: &[u8]) -> Vec<Principal> {
+    if candidates.is_empty() { return vec![]; }
+    let count = n.min(candidates.len());
     let mut prng_state: [u8; 32] = Sha256::digest(seed).into();
 
-    for i in 0..count {
-        let remaining = pool.len() - i;
-        let idx = u64::from_le_bytes(prng_state[..8].try_into().unwrap()) as usize % remaining;
-        pool.swap(i, i + idx);
+    // Weighted shuffle: assign each candidate a key = random^(1/weight)
+    // Higher weight → higher key → selected first (Efraimidis-Spirakis algorithm)
+    let mut keyed: Vec<(Principal, f64)> = candidates.iter().map(|(p, w)| {
+        let rand_bytes = u64::from_le_bytes(prng_state[..8].try_into().unwrap());
+        let u = (rand_bytes as f64) / (u64::MAX as f64); // uniform [0,1)
+        let u = u.max(1e-15); // avoid log(0)
+        let key = u.ln() / w; // higher weight → key closer to 0 → ranked higher
         // advance PRNG
         let mut h = Sha256::new();
         h.update(prng_state);
-        h.update((i as u64).to_le_bytes());
+        h.update(p.as_slice());
         prng_state = h.finalize().into();
-    }
+        (*p, key)
+    }).collect();
 
-    pool.truncate(count);
-    pool
+    // Sort by key descending (closest to 0 = highest priority)
+    keyed.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    keyed.truncate(count);
+    keyed.into_iter().map(|(p, _)| p).collect()
 }
 
-fn get_eligible_evaluators(state: &State, bounty: &Bounty) -> Vec<Principal> {
+/// Get eligible evaluators with RBTS weights: weight = max(m, 0.05)²
+fn get_eligible_evaluators(state: &State, bounty: &Bounty) -> Vec<(Principal, f64)> {
     let mut excluded: Vec<Principal> = bounty.submitters();
     excluded.push(bounty.creator);
     if let Some(ch) = bounty.challenger {
@@ -141,9 +181,18 @@ fn get_eligible_evaluators(state: &State, bounty: &Bounty) -> Vec<Principal> {
         .unwrap_or(&Vec::new())
         .iter()
         .filter(|p| !excluded.contains(p))
-        .filter(|p| get_reputation(state, p, &bounty.category) > 0.0)
-        .cloned()
+        .map(|p| {
+            let m = get_reputation(state, p, &bounty.category);
+            let w = m.max(0.05_f64).powi(2); // RBTS: weight = max(m, 0.05)²
+            (*p, w)
+        })
         .collect()
+}
+
+/// Calculate how many evaluators to invite: max(10, bounty_amount / 100 ICP)
+fn calc_evaluator_count(bounty_amount: u64) -> usize {
+    let scaled = (bounty_amount / EVALUATOR_SCALE_DIVISOR) as usize;
+    scaled.max(MIN_EVALUATORS * EVALUATOR_INVITE_MULTIPLIER) // at least 10
 }
 
 // ══════════════════════════════════════════════
@@ -396,6 +445,9 @@ fn pay_submission(bounty_id: BountyId, submitter: Principal, amount: Tokens) {
 
         let remaining = bounty.amount.saturating_sub(bounty.total_paid);
         assert!(amount <= remaining, "Insufficient pool funds");
+
+        // Track payment immediately so UI shows updated total_paid
+        bounty.total_paid += amount;
 
         // Propose: score proportional to payment, enters challenge window
         let mut scores_map = std::collections::HashMap::new();
@@ -696,10 +748,10 @@ async fn challenge(bounty_id: BountyId) {
             ic_cdk::trap("Challenge no longer valid (phase changed or already challenged), bond refunded");
         }
 
-        // Select evaluators from pool
+        // RBTS: weighted selection, count scales with bounty amount
         let eligible = get_eligible_evaluators(state, bounty);
-        let n_candidates = (MIN_EVALUATORS * EVALUATOR_INVITE_MULTIPLIER).min(eligible.len());
-        let selected = fisher_yates_select(&eligible, n_candidates, &seed_bytes);
+        let n_candidates = calc_evaluator_count(bounty.amount).min(eligible.len());
+        let selected = weighted_select(&eligible, n_candidates, &seed_bytes);
 
         // Now mutate
         let bounty = state.bounties.get_mut(&bounty_id).unwrap();
@@ -779,15 +831,18 @@ async fn do_finalize_no_challenge(bounty_id: BountyId) {
             *bounty.payouts.entry(p).or_insert(0) += a;
         }
 
-        // Track total paid for Continuous
+        // Track total paid (Continuous already counted in pay_submission)
         let eval_total: u64 = eval.distribution.values().sum();
-        bounty.total_paid += eval_total;
-
-        // Deduct platform fee from transfers
-        let fee = deduct_platform_fee(&mut transfers);
-        if fee > 0 {
-            *state.platform_fees.entry(bounty.token.symbol().to_string()).or_insert(0) += fee;
+        if bounty.bounty_type != BountyType::Continuous {
+            bounty.total_paid += eval_total;
         }
+
+        // Deduct platform fee (with referral splits)
+        let token_sym = bounty.token.symbol().to_string();
+        deduct_platform_fee_with_referrals(
+            &state.referrals, &mut state.referral_earnings, &mut state.platform_fees,
+            state.time_offset_ns, &token_sym, &mut transfers,
+        );
 
         // Continuous bounties return to Commit if pool not exhausted
         if bounty.bounty_type == BountyType::Continuous && bounty.total_paid < bounty.amount {
@@ -933,6 +988,21 @@ pub fn check_acceptance_quorum(bounty_id: BountyId) {
 
         let desc = bounty_desc_short(bounty);
 
+        // Penalize no-show evaluators: streak reset only
+        let category = bounty.category.clone();
+        let no_shows: Vec<Principal> = bounty.invited_evaluators.iter()
+            .filter(|p| !bounty.evaluators.contains(p))
+            .cloned()
+            .collect();
+        for ns in &no_shows {
+            if let Some(cats) = state.reputation.get_mut(ns) {
+                if let Some(record) = cats.get_mut(&category) {
+                    record.current_streak = 0;
+                }
+            }
+            emit_notif(&mut state.notifications, &mut state.next_notification_id, ns, "eval_no_show", Some(bounty_id), format!("You missed evaluation for \"{}\". Reputation reduced.", desc));
+        }
+
         if accepted >= MIN_EVALUATORS_FLOOR {
             bounty.phase = BountyPhase::BtsEvaluation {
                 deadline: now + EVALUATOR_DEADLINE_NS,
@@ -967,12 +1037,13 @@ pub fn check_acceptance_quorum(bounty_id: BountyId) {
                 emit_notif(&mut state.notifications, &mut state.next_notification_id, &ch, "quorum_failed", Some(bounty_id), format!("Not enough evaluators for \"{}\". Creator's proposal accepted, bonds refunded.", desc));
             }
 
-            // Build payout transfers with platform fee
+            // Build payout transfers with platform fee (+ referral splits)
             let mut payout_transfers: Vec<(Principal, u64)> = bounty.payouts.iter().map(|(&p, &a)| (p, a)).collect();
-            let fee = deduct_platform_fee(&mut payout_transfers);
-            if fee > 0 {
-                *state.platform_fees.entry(bounty.token.symbol().to_string()).or_insert(0) += fee;
-            }
+            let token_sym = bounty.token.symbol().to_string();
+            deduct_platform_fee_with_referrals(
+                &state.referrals, &mut state.referral_earnings, &mut state.platform_fees,
+                state.time_offset_ns, &token_sym, &mut payout_transfers,
+            );
 
             let mut refunds = payout_transfers;
             // Return proposer bond to creator
@@ -1210,22 +1281,88 @@ fn do_settle_bts(state: &mut State, bounty_id: BountyId) -> Vec<(Principal, u64)
             .or_insert(challenger_reward);
     }
 
-    // Update evaluator reputation
+    // RBTS: Update evaluator reputation with streak bonus + zero-sum bond redistribution
     if !bts_scores.is_empty() {
         let bts_vals: Vec<f64> = bts_scores.values().copied().collect();
         let s_avg = bts_vals.iter().sum::<f64>() / bts_vals.len() as f64;
         let s_max = bts_vals.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
 
+        // Zero-sum evaluator bond redistribution:
+        // Evaluators with S_i < S_avg lose bond, those with S_i >= S_avg gain proportionally
+        let mut losers_pool: u64 = 0;
+        let mut winner_weights: Vec<(Principal, f64)> = Vec::new();
+
         for eval in &evaluators {
             let s_i = bts_scores.get(eval).copied().unwrap_or(0.0);
-            let m_old = get_reputation(state, eval, &category);
-            let normalized = if (s_max - s_avg).abs() > 1e-10 {
+            let bond = bounty.evaluator_bonds.get(eval).copied().unwrap_or(0);
+            let good = s_i >= s_avg;
+
+            // Update streak and reputation
+            let record = state.reputation
+                .entry(*eval)
+                .or_default()
+                .entry(category.clone())
+                .or_insert(crate::types::ReputationRecord {
+                    multiplier: INITIAL_REPUTATION,
+                    last_active: crate::state::now_from_offset(state.time_offset_ns),
+                    current_streak: 0,
+                });
+
+            let m_old = record.multiplier;
+            let streak = if good {
+                record.current_streak + 1
+            } else {
+                0
+            };
+
+            let accuracy_term = if (s_max - s_avg).abs() > 1e-10 {
                 (s_i - s_avg) / (s_max - s_avg)
             } else {
                 0.0
             };
-            let m_new = m_old * 0.95 + 0.15 * normalized;
-            update_reputation(state, eval, &category, m_new);
+
+            // RBTS formula: m_new = m_old * 0.95 + 0.15 * accuracy * (1 + 0.1 * streak)
+            let streak_bonus = 1.0 + 0.1 * streak as f64;
+            let m_new = (m_old * 0.95 + 0.15 * accuracy_term * streak_bonus)
+                .clamp(REPUTATION_MIN, REPUTATION_MAX);
+
+            record.multiplier = m_new;
+            record.current_streak = streak;
+            record.last_active = crate::state::now_from_offset(state.time_offset_ns);
+
+            // Zero-sum bond redistribution
+            if !good && bond > 0 {
+                // Lose bond to pool
+                losers_pool += bond;
+            } else if good {
+                winner_weights.push((*eval, s_i.max(0.01)));
+            }
+        }
+
+        // Distribute losers' bonds to winners proportionally to S_i
+        if losers_pool > 0 && !winner_weights.is_empty() {
+            let total_w: f64 = winner_weights.iter().map(|(_, w)| w).sum();
+            let mut distributed: u64 = 0;
+            for (i, (winner, w)) in winner_weights.iter().enumerate() {
+                let share = if i == winner_weights.len() - 1 {
+                    losers_pool - distributed // remainder to last
+                } else {
+                    ((w / total_w) * losers_pool as f64) as u64
+                };
+                *payouts.entry(*winner).or_insert(0) += share;
+                distributed += share;
+            }
+        }
+
+        // Winners get their own bonds back (already in evaluator_bonds return below)
+        // Losers don't — their bonds went to the pool above
+        // Remove loser bonds from the evaluator_bonds return list
+        let bounty = state.bounties.get_mut(&bounty_id).unwrap();
+        for eval in &evaluators {
+            let s_i = bts_scores.get(eval).copied().unwrap_or(0.0);
+            if s_i < s_avg {
+                bounty.evaluator_bonds.remove(eval); // loser: don't return bond
+            }
         }
     }
 
@@ -1275,11 +1412,11 @@ fn do_settle_bts(state: &mut State, bounty_id: BountyId) -> Vec<(Principal, u64)
 
     // Return all transfers to execute — apply platform fee to payouts only (not bonds)
     let mut payout_transfers: Vec<(Principal, u64)> = payouts.into_iter().collect();
-    let fee = deduct_platform_fee(&mut payout_transfers);
-    if fee > 0 {
-        *state.platform_fees.entry(bounty.token.symbol().to_string()).or_insert(0) += fee;
-    }
-
+    let token_sym = bounty.token.symbol().to_string();
+    deduct_platform_fee_with_referrals(
+        &state.referrals, &mut state.referral_earnings, &mut state.platform_fees,
+        state.time_offset_ns, &token_sym, &mut payout_transfers,
+    );
     let mut transfers = payout_transfers;
     // Return evaluator bonds (no fee on bond returns)
     for (eval, &bond) in &bounty.evaluator_bonds {
@@ -1926,6 +2063,18 @@ fn list_evaluators() -> Vec<EvaluatorInfo> {
     })
 }
 
+/// List all categories that have at least one registered evaluator.
+/// Returns: vec of (category_name, evaluator_count)
+#[ic_cdk::query]
+fn list_evaluator_categories() -> Vec<(String, u64)> {
+    with_state(|state| {
+        state.evaluator_pool.iter()
+            .filter(|(_, evals)| !evals.is_empty())
+            .map(|(cat, evals)| (cat.clone(), evals.len() as u64))
+            .collect()
+    })
+}
+
 #[ic_cdk::query]
 fn list_bounty_summaries() -> Vec<BountySummary> {
     with_state(|state| {
@@ -2057,20 +2206,26 @@ async fn retry_failed_transfers(bounty_id: BountyId) {
     let transfers: Vec<(Principal, u64)> = pending.iter().map(|ft| (ft.to, ft.amount)).collect();
     let results = crate::ledger::send_tokens_batch(&token, &transfers).await;
 
+    let mut succeeded: Vec<(Principal, u64)> = Vec::new();
     let still_failed: Vec<FailedTransfer> = results
         .into_iter()
         .filter_map(|(to, r)| {
-            if let Err(e) = r {
-                let amount = pending.iter().find(|ft| ft.to == to).map(|ft| ft.amount).unwrap_or(0);
-                Some(FailedTransfer { to, amount, token: token.clone(), error: e })
-            } else {
-                None
+            let amount = pending.iter().find(|ft| ft.to == to).map(|ft| ft.amount).unwrap_or(0);
+            match r {
+                Err(e) => Some(FailedTransfer { to, amount, token: token.clone(), error: e }),
+                Ok(_) => { succeeded.push((to, amount)); None }
             }
         })
         .collect();
 
-    if !still_failed.is_empty() {
-        with_state_mut(|state| {
+    with_state_mut(|state| {
+        let token_sym = token.symbol();
+        // Notify recipients of successful retries
+        for (to, amount) in &succeeded {
+            emit_notif(&mut state.notifications, &mut state.next_notification_id, to, "payout_retry_ok", Some(bounty_id), format!("Payout of {:.4} {} retried successfully", *amount as f64 / 1e8, token_sym));
+        }
+
+        if !still_failed.is_empty() {
             if let Some(bounty) = state.bounties.get_mut(&bounty_id) {
                 bounty.failed_transfers.extend(still_failed);
                 if bounty.failed_transfers.len() > MAX_FAILED_TRANSFERS_PER_BOUNTY {
@@ -2078,8 +2233,8 @@ async fn retry_failed_transfers(bounty_id: BountyId) {
                     bounty.failed_transfers.drain(..excess);
                 }
             }
-        });
-    }
+        }
+    });
 }
 
 #[ic_cdk::query]
@@ -2224,6 +2379,137 @@ fn http_request(request: crate::types::HttpRequest) -> crate::types::HttpRespons
 }
 
 // ══════════════════════════════════════════════
+//  Referral System
+// ══════════════════════════════════════════════
+
+/// Set referrer for the caller. Can only be called once (first login with ?ref= link).
+#[ic_cdk::update]
+fn set_referrer(referrer_principal: Principal) {
+    let caller = require_authenticated_rate_limited();
+    assert!(caller != referrer_principal, "Cannot refer yourself");
+
+    with_state_mut(|state| {
+        assert!(!state.referrals.contains_key(&caller), "Referrer already set");
+
+        let now = crate::state::now_from_offset(state.time_offset_ns);
+        state.referrals.insert(caller, crate::types::ReferralInfo {
+            referred_by: referrer_principal,
+            registered_at: now,
+        });
+
+        emit_notif(&mut state.notifications, &mut state.next_notification_id, &referrer_principal, "new_invite", None, "Someone signed up with your invite link! You'll earn 50% of platform fees from their activity for 3 months.".to_string());
+    });
+}
+
+/// Create a custom promo code for the caller.
+#[ic_cdk::update]
+fn create_promo_code(code: String) {
+    let caller = require_authenticated_rate_limited();
+    let code = code.trim().to_uppercase();
+    assert!(code.len() >= 3, "Code must be at least 3 characters");
+    assert!(code.len() <= 20, "Code must be at most 20 characters");
+    assert!(code.chars().all(|c| c.is_alphanumeric() || c == '_'), "Code must be alphanumeric (A-Z, 0-9, _)");
+
+    with_state_mut(|state| {
+        assert!(!state.principal_to_promo.contains_key(&caller), "You already have a promo code");
+        assert!(!state.promo_codes.contains_key(&code), "This code is already taken");
+        state.promo_codes.insert(code.clone(), caller);
+        state.principal_to_promo.insert(caller, code);
+    });
+}
+
+/// Resolve a promo code to a principal.
+#[ic_cdk::query]
+fn resolve_promo_code(code: String) -> Option<Principal> {
+    let code = code.trim().to_uppercase();
+    with_state(|state| state.promo_codes.get(&code).copied())
+}
+
+/// Get caller's promo code.
+#[ic_cdk::query]
+fn get_my_promo_code() -> Option<String> {
+    let caller = require_authenticated();
+    with_state(|state| state.principal_to_promo.get(&caller).cloned())
+}
+
+/// Set referrer by promo code.
+#[ic_cdk::update]
+fn set_referrer_by_code(code: String) {
+    let caller = require_authenticated_rate_limited();
+    let code = code.trim().to_uppercase();
+
+    with_state_mut(|state| {
+        let referrer = state.promo_codes.get(&code)
+            .copied()
+            .unwrap_or_else(|| ic_cdk::trap("Invalid promo code"));
+        assert!(caller != referrer, "Cannot refer yourself");
+        assert!(!state.referrals.contains_key(&caller), "Referrer already set");
+
+        let now = crate::state::now_from_offset(state.time_offset_ns);
+        state.referrals.insert(caller, crate::types::ReferralInfo {
+            referred_by: referrer,
+            registered_at: now,
+        });
+
+        emit_notif(&mut state.notifications, &mut state.next_notification_id, &referrer, "new_invite", None,
+            format!("Someone signed up with your promo code {}! You'll earn 50% of platform fees from their activity for 3 months.", code));
+    });
+}
+
+/// Get referral stats for the caller (as a referrer).
+#[ic_cdk::query]
+fn get_my_referral_stats() -> crate::types::ReferralStats {
+    let caller = require_authenticated();
+    with_state(|state| {
+        let now = crate::state::now_from_offset(state.time_offset_ns);
+        let mut total: u64 = 0;
+        let mut active: u64 = 0;
+        let mut referred_users = Vec::new();
+
+        for (user_principal, info) in &state.referrals {
+            if info.referred_by == caller {
+                total += 1;
+                if now < info.registered_at + REFERRAL_DURATION_NS {
+                    active += 1;
+                }
+                let profile = state.profiles.get(user_principal);
+                let nickname = profile.map(|p| p.nickname.clone()).unwrap_or_default();
+                let bounties_created = profile.map(|p| p.bounties_created).unwrap_or(0);
+                let bounties_submitted = profile.map(|p| p.bounties_submitted).unwrap_or(0);
+                referred_users.push(crate::types::ReferredUserInfo {
+                    principal: *user_principal,
+                    nickname,
+                    registered_at: info.registered_at,
+                    bounties_created,
+                    bounties_submitted,
+                });
+            }
+        }
+        referred_users.sort_by(|a, b| b.registered_at.cmp(&a.registered_at));
+
+        let earnings = state.referral_earnings.get(&caller).cloned().unwrap_or_default();
+        let promo_code = state.principal_to_promo.get(&caller).cloned();
+
+        crate::types::ReferralStats {
+            promo_code,
+            total_referrals: total,
+            active_referrals: active,
+            total_earned: earnings,
+            referred_users,
+        }
+    })
+}
+
+/// Check who referred the caller (if any).
+#[ic_cdk::query]
+fn get_my_referrer() -> Option<Principal> {
+    let caller = require_authenticated();
+    with_state(|state| {
+        state.referrals.get(&caller).map(|r| r.referred_by)
+    })
+}
+
+// ══════════════════════════════════════════════
 //  Bounty Comments (public discussion)
 // ══════════════════════════════════════════════
 
@@ -2254,6 +2540,15 @@ fn post_comment(bounty_id: BountyId, text: String) {
         comments.push(comment);
         if comments.len() > MAX_COMMENTS_PER_BOUNTY {
             comments.remove(0);
+        }
+
+        // Notify bounty creator (if not the commenter)
+        let bounty = state.bounties.get(&bounty_id);
+        if let Some(b) = bounty {
+            let desc = bounty_desc_short(b);
+            if b.creator != caller {
+                emit_notif(&mut state.notifications, &mut state.next_notification_id, &b.creator, "comment_posted", Some(bounty_id), format!("New comment on \"{}\"", desc));
+            }
         }
     });
 }

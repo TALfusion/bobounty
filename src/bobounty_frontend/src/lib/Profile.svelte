@@ -7,7 +7,14 @@
   import { isTelegramSubscribed, getTelegramSubscribeLink } from '$lib/notifications.js';
   import { onDestroy } from 'svelte';
 
-  let { backend, principal, isOwn, onback, onbountyclick } = $props();
+  let { backend, principal, isOwn, onback, onbountyclick, onadmin, initialTab, showSettingsOnMount = false } = $props();
+
+  let isAdmin = $state(false);
+  async function checkAdmin() {
+    if (!isOwn || !backend) return;
+    try { await backend.get_platform_fees(); isAdmin = true; } catch { isAdmin = false; }
+  }
+  $effect(() => { if (isOwn) checkAdmin(); });
 
   let profile = $state(null);
   let reputation = $state([]);
@@ -20,8 +27,14 @@
   let savingAvatar = $state(false);
 
   // Settings modal
-  let showSettings = $state(false);
-  let settingsTab = $state("profile"); // "profile" | "links" | "security"
+  let showSettings = $state(!!initialTab);
+  let settingsTab = $state(initialTab || "profile");
+  let openSections = $state(new Set(["account"])); // accordion state
+  function toggleSection(s) {
+    const next = new Set(openSections);
+    if (next.has(s)) next.delete(s); else next.add(s);
+    openSections = next;
+  }
   let editNickname = $state("");
   let editBio = $state("");
   let editLinks = $state([]);
@@ -29,6 +42,27 @@
   let editVisibility = $state({ show_total_earned: true, show_total_spent: true, show_submitted: true, show_won: true, show_win_rate: true, show_created: true, show_bounty_history: true });
   let tgSubscribed = $state(false);
   let tgChecking = $state(false);
+
+  // Referral / Affiliate
+  let refStats = $state(null);
+  let refLoading = $state(false);
+  let refCopied = $state(false);
+  let inviteLink = $derived(principal ? `${window.location.origin}/?ref=${principalToString(principal)}` : '');
+
+  async function loadReferralStats() {
+    if (!isOwn || !backend) return;
+    refLoading = true;
+    try {
+      refStats = await backend.get_my_referral_stats();
+    } catch { refStats = null; }
+    refLoading = false;
+  }
+
+  function copyRefLink() {
+    navigator.clipboard.writeText(inviteLink);
+    refCopied = true;
+    setTimeout(() => refCopied = false, 2000);
+  }
 
   async function checkTgSubscription() {
     if (!isOwn || !principal) return;
@@ -184,6 +218,10 @@
       }
     } catch (e) { console.error(e); }
     loading = false;
+    if (showSettingsOnMount && profile) {
+      showSettings = true;
+      settingsTab = "profile";
+    }
     loadPortfolio();
   }
 
@@ -430,7 +468,7 @@
 <div class="profile-page">
   {#if loading}
     <div class="loading-state"><div class="spinner"></div></div>
-  {:else if !profile && isOwn}
+  {:else if !profile && isOwn && initialTab !== "settings"}
     <div class="setup-page">
       <div class="setup-glow"></div>
       <div class="setup-card">
@@ -498,8 +536,9 @@
             {/if}
           </div>
           {#if isOwn}
-            <button class="gear-btn" onclick={() => openSettings("profile")} title="Settings">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <button class="edit-profile-btn" onclick={() => openSettings("profile")}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+              Edit Profile
             </button>
           {/if}
         </div>
@@ -740,7 +779,7 @@
 <!-- Settings Modal -->
 {#if showSettings}
   <div class="modal-overlay" onclick={() => showSettings = false}>
-    <div class="modal" onclick={(e) => e.stopPropagation()}>
+    <div class="modal settings-modal" onclick={(e) => e.stopPropagation()}>
       <div class="modal-header">
         <h2>Settings</h2>
         <button class="modal-close" onclick={() => showSettings = false}>
@@ -748,282 +787,223 @@
         </button>
       </div>
 
-      <!-- Settings tabs -->
-      <div class="stabs">
-        <button class="stab" class:active={settingsTab === "profile"} onclick={() => settingsTab = "profile"}>Profile</button>
-        <button class="stab" class:active={settingsTab === "links"} onclick={() => settingsTab = "links"}>Links</button>
-        <button class="stab" class:active={settingsTab === "preferences"} onclick={() => settingsTab = "preferences"}>Preferences</button>
-        <button class="stab" class:active={settingsTab === "security"} onclick={() => { settingsTab = "security"; resetSeedState(); }}>Security</button>
-      </div>
-
-      <div class="modal-body">
+      <div class="modal-body settings-scroll">
         {#if error}<div class="error-msg">{error}</div>{/if}
 
-        <!-- Profile tab: avatar + nickname + bio + privacy -->
-        {#if settingsTab === "profile"}
-          <div class="avatar-edit-section">
-            <label class="avatar-edit-trigger">
-              {#if avatarUrl}
-                <img src={avatarUrl} alt="" class="avatar-edit-img" />
-              {:else}
-                <div class="avatar-edit-fallback">{editNickname ? editNickname.charAt(0).toUpperCase() : "?"}</div>
-              {/if}
-              <div class="avatar-edit-overlay">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg>
-                Change
-              </div>
-              <input type="file" accept="image/png,image/jpeg,image/webp" onchange={handleAvatarSelect} hidden />
-            </label>
+        <!-- ═══ Account ═══ -->
+        <button class="acc-header" onclick={() => toggleSection('account')}>
+          <span class="acc-title">Account</span>
+          <svg class="acc-chev" class:open={openSections.has('account')} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        {#if openSections.has('account')}
+          <div class="acc-body">
+            <div class="acc-row"><span class="acc-label">Principal</span><span class="acc-val mono">{principalToString(principal)} <button class="copy-inline" onclick={copyPrincipal}>{copiedPid ? "✓" : "⎘"}</button></span></div>
+            <div class="acc-row"><span class="acc-label">Nickname</span><span class="acc-val">{profile?.nickname || shortPrincipal(principal)}</span></div>
+            <div class="acc-row"><span class="acc-label">Auth Method</span><span class="acc-val">{currentAuthMethod === "mnemonic" ? "Seed Phrase" : currentAuthMethod === "ii" ? "Internet Identity" : currentAuthMethod === "dev" ? "Dev" : currentAuthMethod || "Unknown"}</span></div>
           </div>
+        {/if}
 
-          <div class="field">
-            <label for="nick">Nickname</label>
-            <input id="nick" type="text" bind:value={editNickname} maxlength="50" />
-          </div>
-          <div class="field">
-            <label for="bio">Bio</label>
-            <textarea id="bio" rows="3" bind:value={editBio} maxlength="500" placeholder="Tell us about yourself..."></textarea>
-            <span class="char-count">{editBio.length}/500</span>
-          </div>
-
-          <div class="sec-divider"></div>
-
-          <p class="privacy-hint">Choose what others can see on your profile.</p>
-          <div class="privacy-list">
-            <button class="privacy-item" class:on={editVisibility.show_total_earned} onclick={() => { editVisibility.show_total_earned = !editVisibility.show_total_earned; editVisibility = editVisibility; }}>
-              <div class="privacy-info"><span class="privacy-label">Total Earned</span><span class="privacy-desc">ICP earned from bounties</span></div>
-              <div class="toggle-switch"><div class="toggle-thumb"></div></div>
-            </button>
-            <button class="privacy-item" class:on={editVisibility.show_total_spent} onclick={() => { editVisibility.show_total_spent = !editVisibility.show_total_spent; editVisibility = editVisibility; }}>
-              <div class="privacy-info"><span class="privacy-label">Total Spent</span><span class="privacy-desc">ICP spent on bounties</span></div>
-              <div class="toggle-switch"><div class="toggle-thumb"></div></div>
-            </button>
-            <button class="privacy-item" class:on={editVisibility.show_submitted} onclick={() => { editVisibility.show_submitted = !editVisibility.show_submitted; editVisibility = editVisibility; }}>
-              <div class="privacy-info"><span class="privacy-label">Submitted</span><span class="privacy-desc">Number of bounties submitted</span></div>
-              <div class="toggle-switch"><div class="toggle-thumb"></div></div>
-            </button>
-            <button class="privacy-item" class:on={editVisibility.show_won} onclick={() => { editVisibility.show_won = !editVisibility.show_won; editVisibility = editVisibility; }}>
-              <div class="privacy-info"><span class="privacy-label">Won</span><span class="privacy-desc">Number of bounties won</span></div>
-              <div class="toggle-switch"><div class="toggle-thumb"></div></div>
-            </button>
-            <button class="privacy-item" class:on={editVisibility.show_win_rate} onclick={() => { editVisibility.show_win_rate = !editVisibility.show_win_rate; editVisibility = editVisibility; }}>
-              <div class="privacy-info"><span class="privacy-label">Win Rate</span><span class="privacy-desc">Your win percentage</span></div>
-              <div class="toggle-switch"><div class="toggle-thumb"></div></div>
-            </button>
-            <button class="privacy-item" class:on={editVisibility.show_created} onclick={() => { editVisibility.show_created = !editVisibility.show_created; editVisibility = editVisibility; }}>
-              <div class="privacy-info"><span class="privacy-label">Created</span><span class="privacy-desc">Number of bounties created</span></div>
-              <div class="toggle-switch"><div class="toggle-thumb"></div></div>
-            </button>
-            <button class="privacy-item" class:on={editVisibility.show_bounty_history} onclick={() => { editVisibility.show_bounty_history = !editVisibility.show_bounty_history; editVisibility = editVisibility; }}>
-              <div class="privacy-info"><span class="privacy-label">Bounty History</span><span class="privacy-desc">Your activity history and bounty list</span></div>
-              <div class="toggle-switch"><div class="toggle-thumb"></div></div>
-            </button>
-          </div>
-
-          <div class="modal-actions">
-            <button class="cancel-btn" onclick={() => { showSettings = false; load(); }}>Cancel</button>
-            <button class="primary-btn" onclick={save} disabled={saving}>{saving ? "Saving..." : "Save"}</button>
-          </div>
-
-        <!-- Links tab -->
-        {:else if settingsTab === "links"}
-          <p class="links-hint">Add your social profiles and website so others can find you.</p>
-
-          {#each editLinks as link, i}
-            <div class="link-entry">
-              <div class="link-row">
-                <select class="link-platform" bind:value={link.platform} onchange={() => { link.url = ""; editLinks = editLinks; }}>
-                  {#each PLATFORMS as p}
-                    <option value={p.value}>{p.label}</option>
-                  {/each}
-                </select>
-                <input
-                  class="link-url"
-                  class:invalid={linkErrors[i]}
-                  type="url"
-                  bind:value={link.url}
-                  oninput={() => editLinks = editLinks}
-                  placeholder={PLATFORMS.find(p => p.value === link.platform)?.placeholder || "https://..."}
-                />
-                <button class="link-remove" onclick={() => removeLink(i)} title="Remove">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
-                </button>
-              </div>
-              {#if linkErrors[i]}
-                <span class="link-error">{linkErrors[i]}</span>
-              {/if}
+        <!-- ═══ Edit Profile ═══ -->
+        <button class="acc-header" onclick={() => toggleSection('profile')}>
+          <span class="acc-title">Edit Profile</span>
+          <svg class="acc-chev" class:open={openSections.has('profile')} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        {#if openSections.has('profile')}
+          <div class="acc-body">
+            <div class="avatar-edit-section">
+              <label class="avatar-edit-trigger">
+                {#if avatarUrl}
+                  <img src={avatarUrl} alt="" class="avatar-edit-img" />
+                {:else}
+                  <div class="avatar-edit-fallback">{editNickname ? editNickname.charAt(0).toUpperCase() : "?"}</div>
+                {/if}
+                <div class="avatar-edit-overlay">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                </div>
+                <input type="file" accept="image/png,image/jpeg,image/webp" onchange={handleAvatarSelect} hidden />
+              </label>
             </div>
-          {/each}
-
-          {#if editLinks.length < 10}
-            <button class="add-link-btn" onclick={addLink}>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
-              Add link
-            </button>
-          {/if}
-
-          <div class="modal-actions">
-            <button class="cancel-btn" onclick={() => { showSettings = false; load(); }}>Cancel</button>
-            <button class="primary-btn" onclick={saveLinks} disabled={saving}>{saving ? "Saving..." : "Save Links"}</button>
+            <div class="field"><label for="nick">Nickname</label><input id="nick" type="text" bind:value={editNickname} maxlength="50" /></div>
+            <div class="field"><label for="bio">Bio</label><textarea id="bio" rows="2" bind:value={editBio} maxlength="500" placeholder="Tell us about yourself..."></textarea></div>
+            <button class="primary-btn" onclick={save} disabled={saving} style="margin-top:8px">{saving ? "Saving..." : "Save"}</button>
           </div>
+        {/if}
 
-        <!-- Preferences tab: fiat currency -->
-        {:else if settingsTab === "preferences"}
-          <div class="sec-block">
-            <h4>Display Currency</h4>
-            <p class="sec-desc">Token amounts will show fiat equivalent in your chosen currency.</p>
+        <!-- ═══ Privacy ═══ -->
+        <button class="acc-header" onclick={() => toggleSection('privacy')}>
+          <span class="acc-title">Privacy</span>
+          <svg class="acc-chev" class:open={openSections.has('privacy')} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        {#if openSections.has('privacy')}
+          <div class="acc-body">
+            <p class="sec-desc">Choose what others can see on your public profile.</p>
+            {#if !profile}
+              <p class="sec-desc">Create a profile first.</p>
+            {:else}
+              <div class="privacy-list">
+                {#each [
+                  ['show_total_earned', 'Total Earned', 'ICP earned from bounties'],
+                  ['show_total_spent', 'Total Spent', 'ICP spent on bounties'],
+                  ['show_submitted', 'Submitted', 'Number of bounties submitted'],
+                  ['show_won', 'Won', 'Number of bounties won'],
+                  ['show_win_rate', 'Win Rate', 'Your win percentage'],
+                  ['show_created', 'Created', 'Number of bounties created'],
+                  ['show_bounty_history', 'Bounty History', 'Activity history and bounty list'],
+                ] as [key, label, desc]}
+                  <button class="privacy-item" class:on={editVisibility[key]} onclick={() => { editVisibility[key] = !editVisibility[key]; editVisibility = editVisibility; }}>
+                    <div class="privacy-info"><span class="privacy-label">{label}</span><span class="privacy-desc">{desc}</span></div>
+                    <div class="toggle-switch"><div class="toggle-thumb"></div></div>
+                  </button>
+                {/each}
+              </div>
+              <button class="primary-btn" onclick={save} disabled={saving} style="margin-top:8px">{saving ? "Saving..." : "Save"}</button>
+            {/if}
+          </div>
+        {/if}
+
+        <!-- ═══ Notifications ═══ -->
+        <button class="acc-header" onclick={() => toggleSection('notifs')}>
+          <span class="acc-title">Notifications</span>
+          <svg class="acc-chev" class:open={openSections.has('notifs')} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        {#if openSections.has('notifs')}
+          <div class="acc-body">
+            <h4 style="margin:0 0 4px">Telegram</h4>
+            <p class="sec-desc">Get notified about bounty events directly in Telegram.</p>
+            {#if tgChecking}
+              <p class="sec-desc">Checking...</p>
+            {:else if tgSubscribed}
+              <div style="display:flex;align-items:center;gap:10px">
+                <span style="color:var(--green);font-size:0.85rem">Connected</span>
+                <a href={getTelegramSubscribeLink(principalToString(principal))} target="_blank" rel="noopener" class="link-btn" style="font-size:0.8rem">Manage</a>
+              </div>
+            {:else}
+              <a href={getTelegramSubscribeLink(principalToString(principal))} target="_blank" rel="noopener" class="primary-btn" onclick={() => setTimeout(checkTgSubscription, 5000)} style="display:inline-block;text-decoration:none;text-align:center">
+                Connect Telegram
+              </a>
+            {/if}
+          </div>
+        {/if}
+
+        <!-- ═══ Display ═══ -->
+        <button class="acc-header" onclick={() => toggleSection('display')}>
+          <span class="acc-title">Display</span>
+          <svg class="acc-chev" class:open={openSections.has('display')} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        {#if openSections.has('display')}
+          <div class="acc-body">
+            <h4 style="margin:0 0 4px">Fiat Currency</h4>
+            <p class="sec-desc">Token amounts show equivalent in your chosen currency.</p>
             <div class="currency-grid">
               {#each Object.entries(FIAT_CURRENCIES) as [key, cur]}
-                <button
-                  class="currency-chip"
-                  class:selected={$fiatCurrency === key}
-                  onclick={() => $fiatCurrency = key}
-                >
+                <button class="currency-chip" class:selected={$fiatCurrency === key} onclick={() => $fiatCurrency = key}>
                   <span class="cur-symbol">{cur.symbol}</span>
                   <span class="cur-code">{cur.code}</span>
                 </button>
               {/each}
             </div>
           </div>
+        {/if}
 
-          <div class="sec-block">
-            <h4>Telegram Notifications</h4>
-            <p class="sec-desc">Get notified about bounty events (submissions, challenges, payouts) directly in Telegram.</p>
-            {#if tgChecking}
-              <p class="sec-desc">Checking...</p>
-            {:else if tgSubscribed}
-              <div style="display:flex;align-items:center;gap:10px">
-                <span style="color:var(--green);font-size:0.85rem">Connected</span>
-                <a href={getTelegramSubscribeLink(principalToString(principal))} target="_blank" rel="noopener" class="link-btn" style="font-size:0.8rem">Manage in Telegram</a>
+        <!-- ═══ Links ═══ -->
+        <button class="acc-header" onclick={() => toggleSection('links')}>
+          <span class="acc-title">Social Links</span>
+          <svg class="acc-chev" class:open={openSections.has('links')} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        {#if openSections.has('links')}
+          <div class="acc-body">
+            {#each editLinks as link, i}
+              <div class="link-entry">
+                <div class="link-row">
+                  <select class="link-platform" bind:value={link.platform} onchange={() => { link.url = ""; editLinks = editLinks; }}>
+                    {#each PLATFORMS as p}<option value={p.value}>{p.label}</option>{/each}
+                  </select>
+                  <input class="link-url" class:invalid={linkErrors[i]} type="url" bind:value={link.url} oninput={() => editLinks = editLinks} placeholder={PLATFORMS.find(p => p.value === link.platform)?.placeholder || "https://..."} />
+                  <button class="link-remove" onclick={() => removeLink(i)}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+                </div>
+                {#if linkErrors[i]}<span class="link-error">{linkErrors[i]}</span>{/if}
               </div>
-            {:else}
-              <a href={getTelegramSubscribeLink(principalToString(principal))} target="_blank" rel="noopener" class="link-btn" onclick={() => setTimeout(checkTgSubscription, 5000)}>
-                Connect Telegram
-              </a>
-              <p class="sec-desc" style="margin-top:6px;font-size:0.72rem;opacity:0.5">Opens Telegram bot. Click Start to subscribe.</p>
+            {/each}
+            {#if editLinks.length < 10}
+              <button class="add-link-btn" onclick={addLink}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg> Add link</button>
+            {/if}
+            <button class="primary-btn" onclick={saveLinks} disabled={saving} style="margin-top:8px">{saving ? "Saving..." : "Save Links"}</button>
+          </div>
+        {/if}
+
+        <!-- ═══ Invite & Earn ═══ -->
+        <button class="acc-header" onclick={() => { toggleSection('invite'); loadReferralStats(); }}>
+          <span class="acc-title">Invite & Earn</span>
+          <svg class="acc-chev" class:open={openSections.has('invite')} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        {#if openSections.has('invite')}
+          <div class="acc-body">
+            <p class="sec-desc">Share your link. Earn 50% of platform fees from their activity for 3 months.</p>
+            <div class="inv-link-row">
+              <code class="inv-link">{inviteLink}</code>
+              <button class="inv-copy" onclick={copyRefLink}>{refCopied ? 'Copied!' : 'Copy'}</button>
+            </div>
+            {#if refStats}
+              <div class="inv-stats" style="margin-top:12px">
+                <div class="inv-stat"><span class="inv-stat-val">{Number(refStats.total_referrals)}</span><span class="inv-stat-label">Total</span></div>
+                <div class="inv-stat"><span class="inv-stat-val green">{Number(refStats.active_referrals)}</span><span class="inv-stat-label">Active</span></div>
+                <div class="inv-stat"><span class="inv-stat-val">{refStats.total_earned?.length > 0 ? refStats.total_earned.map(([t, a]) => `${(Number(a) / 1e8).toFixed(4)} ${t}`).join(', ') : '0'}</span><span class="inv-stat-label">Earned</span></div>
+              </div>
             {/if}
           </div>
+        {/if}
 
-        <!-- Security tab: recovery, password, principal, auth, sign out -->
-        {:else if settingsTab === "security"}
-          {#if currentAuthMethod === "mnemonic"}
-            <div class="sec-block">
-              <h4>Recovery Phrase</h4>
-              <p class="sec-desc">View your 12-word seed phrase to back up your account.</p>
+        <!-- ═══ Security ═══ -->
+        <button class="acc-header" onclick={() => { toggleSection('security'); resetSeedState(); }}>
+          <span class="acc-title">Security</span>
+          <svg class="acc-chev" class:open={openSections.has('security')} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        {#if openSections.has('security')}
+          <div class="acc-body">
+            {#if currentAuthMethod === "mnemonic"}
+              <h4 style="margin:0 0 4px">Recovery Phrase</h4>
               {#if !seedRevealed}
-                <div class="seed-warning">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-                  <span>Never share your seed phrase with anyone.</span>
-                </div>
+                <div class="seed-warning"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span>Never share your seed phrase.</span></div>
                 {#if seedError}<div class="error-msg">{seedError}</div>{/if}
-                <div class="field">
-                  <label for="seed-pwd">Password</label>
-                  <input id="seed-pwd" type="password" bind:value={seedPassword} placeholder="Enter session password" onkeydown={(e) => e.key === 'Enter' && recoverSeed()} />
-                </div>
-                <button class="primary-btn full" onclick={recoverSeed} disabled={seedLoading || !seedPassword}>
-                  {seedLoading ? "Decrypting..." : "Reveal"}
-                </button>
+                <div class="field"><label for="seed-pwd">Password</label><input id="seed-pwd" type="password" bind:value={seedPassword} placeholder="Enter password" onkeydown={(e) => e.key === 'Enter' && recoverSeed()} /></div>
+                <button class="primary-btn full" onclick={recoverSeed} disabled={seedLoading || !seedPassword}>{seedLoading ? "Decrypting..." : "Reveal"}</button>
               {:else}
-                <div class="seed-words">
-                  {#each seedPhrase.split(" ") as word, i}
-                    <div class="seed-word"><span class="seed-num">{i + 1}</span><span>{word}</span></div>
-                  {/each}
-                </div>
-                <div class="seed-actions">
-                  <button class="primary-btn full" onclick={copySeed}>Copy</button>
-                  <button class="cancel-btn full" onclick={resetSeedState}>Hide</button>
-                </div>
+                <div class="seed-words">{#each seedPhrase.split(" ") as word, i}<div class="seed-word"><span class="seed-num">{i + 1}</span><span>{word}</span></div>{/each}</div>
+                <div class="seed-actions"><button class="primary-btn full" onclick={copySeed}>Copy</button><button class="cancel-btn full" onclick={resetSeedState}>Hide</button></div>
               {/if}
-            </div>
+              <div class="sec-divider"></div>
+            {/if}
 
-            <div class="sec-divider"></div>
-
-            <div class="sec-block">
-              <h4>Change Password</h4>
-              <p class="sec-desc">Update the password used to encrypt your seed phrase.</p>
+            {#if (currentAuthMethod === "mnemonic") || isPasswordSet()}
+              <h4 style="margin:0 0 4px">Change Password</h4>
               {#if passwordError}<div class="error-msg">{passwordError}</div>{/if}
               {#if passwordSuccess}
                 <div class="success-msg">Password changed!</div>
               {:else}
-                <div class="field">
-                  <label for="cur-pwd">Current</label>
-                  <input id="cur-pwd" type="password" bind:value={currentPassword} />
-                </div>
-                <div class="field">
-                  <label for="new-pwd">New</label>
-                  <input id="new-pwd" type="password" bind:value={newPassword} placeholder="Min 6 characters" />
-                </div>
-                <div class="field">
-                  <label for="confirm-pwd">Confirm</label>
-                  <input id="confirm-pwd" type="password" bind:value={confirmPassword} onkeydown={(e) => e.key === 'Enter' && changePassword()} />
-                </div>
-                <button class="primary-btn full" onclick={changePassword} disabled={passwordLoading}>
-                  {passwordLoading ? "Changing..." : "Update Password"}
-                </button>
+                <div class="field"><label for="cur-pwd">Current</label><input id="cur-pwd" type="password" bind:value={currentPassword} /></div>
+                <div class="field"><label for="new-pwd">New</label><input id="new-pwd" type="password" bind:value={newPassword} placeholder="Min 6 characters" /></div>
+                <div class="field"><label for="confirm-pwd">Confirm</label><input id="confirm-pwd" type="password" bind:value={confirmPassword} onkeydown={(e) => e.key === 'Enter' && changePassword()} /></div>
+                <button class="primary-btn full" onclick={changePassword} disabled={passwordLoading}>{passwordLoading ? "Changing..." : "Update Password"}</button>
               {/if}
-            </div>
-
-            <div class="sec-divider"></div>
-          {:else}
-            <!-- Change Password for II/NFID users -->
-            {#if isPasswordSet()}
-              <div class="sec-block">
-                <h4>Change Password</h4>
-                <p class="sec-desc">Update the password used to unlock your session.</p>
-                {#if passwordError}<div class="error-msg">{passwordError}</div>{/if}
-                {#if passwordSuccess}
-                  <div class="success-msg">Password changed!</div>
-                {:else}
-                  <div class="field">
-                    <label for="cur-pwd">Current</label>
-                    <input id="cur-pwd" type="password" bind:value={currentPassword} />
-                  </div>
-                  <div class="field">
-                    <label for="new-pwd">New</label>
-                    <input id="new-pwd" type="password" bind:value={newPassword} placeholder="Min 6 characters" />
-                  </div>
-                  <div class="field">
-                    <label for="confirm-pwd">Confirm</label>
-                    <input id="confirm-pwd" type="password" bind:value={confirmPassword} onkeydown={(e) => e.key === 'Enter' && changePassword()} />
-                  </div>
-                  <button class="primary-btn full" onclick={changePassword} disabled={passwordLoading}>
-                    {passwordLoading ? "Changing..." : "Update Password"}
-                  </button>
-                {/if}
-              </div>
               <div class="sec-divider"></div>
             {/if}
-          {/if}
 
-          <div class="sec-block">
-            <h4>Principal ID</h4>
-            <div class="principal-display">
-              <code>{principalToString(principal)}</code>
-              <button class="copy-sm" onclick={copyPrincipal}>{copiedPid ? "Copied" : "Copy"}</button>
-            </div>
-          </div>
-
-          <div class="sec-divider"></div>
-
-          <div class="sec-block">
-            <h4>Auth Method</h4>
-            <div class="auth-method-tag">{currentAuthMethod === "mnemonic" ? "Seed Phrase" : currentAuthMethod === "ii" ? "Internet Identity" : currentAuthMethod === "dev" ? "Dev Identity" : currentAuthMethod || "Unknown"}</div>
-          </div>
-
-          <div class="sec-divider"></div>
-
-          <div class="sec-block">
-            <h4>Export Data</h4>
+            <h4 style="margin:0 0 4px">Export Data</h4>
             <p class="sec-desc">Download your profile, stats, and reputation as JSON.</p>
             <button class="primary-btn full" onclick={exportData}>Download JSON</button>
           </div>
-
-          <div class="sec-divider"></div>
-
-          <div class="sec-block">
-            <button class="signout-btn" onclick={async () => { await logout(); showSettings = false; if (onback) onback(); }}>Sign out</button>
-          </div>
         {/if}
+
+        <!-- ═══ Actions ═══ -->
+        <div class="settings-actions">
+          {#if isAdmin}
+            <button class="admin-btn" onclick={() => { showSettings = false; onadmin?.(); }}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 15v2m-6 4h12a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2zm10-10V7a4 4 0 0 0-8 0v4h8z"/></svg>
+              Admin Panel
+            </button>
+          {/if}
+          <button class="signout-btn" onclick={async () => { await logout(); showSettings = false; if (onback) onback(); }}>Sign out</button>
+        </div>
       </div>
     </div>
   </div>
@@ -1090,7 +1070,15 @@
   /* Hero */
   .hero { position: relative; background: var(--bg-card); border: 1px solid rgba(232,185,49,0.12); border-radius: var(--radius-lg); padding: 32px; overflow: hidden; box-shadow: 0 0 20px rgba(232,185,49,0.04); }
   .hero-glow { position: absolute; top: -60px; right: -60px; width: 240px; height: 240px; background: radial-gradient(circle, rgba(232,162,48,0.08) 0%, transparent 70%); pointer-events: none; }
-  .hero-content { position: relative; display: flex; align-items: center; gap: 24px; }
+  .hero-content { position: relative; display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
+  .edit-profile-btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 8px 16px; border-radius: 10px;
+    background: rgba(232,185,49,0.08); border: 1px solid rgba(232,185,49,0.2);
+    color: var(--accent); font-size: 0.82rem; font-weight: 600;
+    transition: all 0.15s; margin-left: auto;
+  }
+  .edit-profile-btn:hover { background: rgba(232,185,49,0.15); border-color: rgba(232,185,49,0.3); }
   .avatar-wrapper { position: relative; flex-shrink: 0; }
   .avatar { width: 80px; height: 80px; border-radius: 50%; object-fit: cover; border: 3px solid rgba(232,185,49,0.08); }
   .avatar-clickable { position: relative; cursor: pointer; display: block; border-radius: 50%; overflow: hidden; width: 80px; height: 80px; }
@@ -1211,6 +1199,36 @@
   .copy-sm:hover { color: var(--text); border-color: rgba(232,185,49,0.15); box-shadow: 0 0 12px rgba(232,185,49,0.08); }
   .auth-method-tag { display: inline-block; background: rgba(232,162,48,0.1); border: 1px solid rgba(232,162,48,0.2); border-radius: 8px; padding: 8px 16px; font-size: 13px; font-weight: 500; color: var(--accent); }
 
+  /* Accordion settings */
+  .settings-modal { max-height: 85vh; }
+  .settings-scroll { overflow-y: auto; max-height: calc(85vh - 70px); padding: 0 !important; }
+  .acc-header { width: 100%; display: flex; justify-content: space-between; align-items: center; padding: 16px 24px; background: rgba(255,255,255,0.02); border: none; border-bottom: 1px solid rgba(255,255,255,0.05); color: #fff; cursor: pointer; transition: background 0.15s; }
+  .acc-header:hover { background: rgba(255,255,255,0.04); }
+  .acc-title { font-size: 0.92rem; font-weight: 600; }
+  .acc-chev { transition: transform 0.2s; color: rgba(255,255,255,0.4); }
+  .acc-chev.open { transform: rotate(180deg); }
+  .acc-body { padding: 16px 24px; border-bottom: 1px solid rgba(255,255,255,0.05); }
+  .acc-row { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,0.04); font-size: 0.85rem; }
+  .acc-row:last-child { border-bottom: none; }
+  .acc-label { color: rgba(255,255,255,0.45); }
+  .acc-val { color: #fff; font-size: 0.82rem; display: flex; align-items: center; gap: 6px; }
+  .acc-val.mono { font-family: monospace; font-size: 0.72rem; word-break: break-all; text-align: right; max-width: 60%; }
+  .copy-inline { background: none; border: none; color: var(--accent); cursor: pointer; font-size: 0.85rem; padding: 0 4px; }
+  .settings-actions { padding: 16px 24px; display: flex; flex-direction: column; gap: 8px; }
+
+  .inv-link-row { display: flex; gap: 8px; align-items: center; }
+  .inv-link { flex: 1; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; padding: 10px 14px; font-size: 0.78rem; color: var(--accent); word-break: break-all; }
+  .inv-copy { background: var(--accent); color: #000; border: none; padding: 10px 18px; border-radius: 8px; font-size: 0.8rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .inv-stats { display: flex; gap: 16px; flex-wrap: wrap; }
+  .inv-stat { background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 16px 20px; display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 100px; flex: 1; }
+  .inv-stat-val { font-size: 1.3rem; font-weight: 700; }
+  .inv-stat-val.green { color: var(--green); }
+  .inv-stat-label { font-size: 0.72rem; color: rgba(255,255,255,0.4); text-transform: uppercase; }
+  .inv-steps { display: flex; flex-direction: column; gap: 10px; }
+  .inv-step { display: flex; align-items: center; gap: 12px; font-size: 0.85rem; color: rgba(255,255,255,0.7); }
+  .inv-step-num { width: 28px; height: 28px; border-radius: 50%; background: rgba(232,185,49,0.12); color: var(--accent); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 0.8rem; flex-shrink: 0; }
+  .admin-btn { width: 100%; padding: 12px; background: rgba(232,185,49,0.08); border: 1px solid rgba(232,185,49,0.2); border-radius: 10px; color: var(--accent); font-size: 14px; font-weight: 600; cursor: pointer; transition: all 0.2s; display: flex; align-items: center; justify-content: center; gap: 8px; }
+  .admin-btn:hover { background: rgba(232,185,49,0.15); border-color: rgba(232,185,49,0.35); }
   .signout-btn { width: 100%; padding: 12px; background: rgba(239,68,68,0.08); border: 1px solid rgba(239,68,68,0.2); border-radius: 10px; color: var(--red, #ef4444); font-size: 14px; font-weight: 600; cursor: pointer; transition: all 0.2s; }
   .signout-btn:hover { background: rgba(239,68,68,0.15); border-color: rgba(239,68,68,0.35); }
 

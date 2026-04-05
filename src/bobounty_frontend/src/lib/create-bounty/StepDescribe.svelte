@@ -11,12 +11,42 @@
   let suggestText = $state("");
   let suggestSent = $state(false);
 
+  // Dynamic categories from evaluator pool
+  let dynamicCategories = $state([]);
+
+  $effect(() => {
+    if (backend) {
+      backend.list_evaluator_categories?.().then(cats => {
+        // cats = [[name, count], ...]
+        // Filter out categories already in CATEGORIES
+        const builtinValues = new Set(CATEGORIES.map(c => c.value));
+        const builtinSubs = new Set(CATEGORIES.flatMap(c => c.subs.map(s => s.value)));
+        dynamicCategories = (cats || [])
+          .filter(([name]) => !builtinValues.has(name) && !builtinSubs.has(name))
+          .filter(([, count]) => count >= 10)
+          .sort((a, b) => Number(b[1]) - Number(a[1]));
+      }).catch(() => {});
+    }
+  });
+
+  // Merge built-in + dynamic for display
+  let allCategories = $derived([
+    ...CATEGORIES,
+    ...dynamicCategories.map(([name, count]) => ({
+      label: name.charAt(0).toUpperCase() + name.slice(1),
+      value: name,
+      subs: [],
+      evaluatorCount: Number(count),
+      isDynamic: true,
+    })),
+  ]);
+
   let titleResult = $derived(validateTitle(draft.title));
   let descResult = $derived(validateDescription(draft.description));
   let catResult = $derived(validateCategory(draft.category, draft.subcategory));
 
   let isValid = $derived(titleResult.valid && descResult.valid && catResult.valid);
-  let selectedCat = $derived(CATEGORIES.find(c => c.value === draft.category));
+  let selectedCat = $derived(allCategories.find(c => c.value === draft.category));
 
   $effect(() => { onvalidate(isValid); });
 
@@ -148,17 +178,21 @@
   <div class="field">
     <label>Category</label>
     <div class="cat-grid">
-      {#each CATEGORIES as cat}
+      {#each allCategories as cat}
         <button
           class="cat-chip"
           class:active={draft.category === cat.value}
+          class:dynamic={cat.isDynamic}
           onclick={() => selectCategory(cat.value)}
-        >{cat.label}</button>
+        >
+          {cat.label}
+          {#if cat.evaluatorCount}<span class="cat-eval-count">{cat.evaluatorCount}</span>{/if}
+        </button>
       {/each}
     </div>
 
     <!-- Subcategories -->
-    {#if selectedCat}
+    {#if selectedCat && selectedCat.subs?.length > 0}
       <div class="sub-section">
         <span class="sub-label">Subcategory</span>
         <div class="sub-grid">
@@ -282,6 +316,11 @@
   .cat-chip.active {
     background: rgba(232,185,49,0.12); border-color: var(--accent);
     color: var(--accent-light, #f0c840); font-weight: 600;
+  }
+  .cat-chip.dynamic { border-style: dashed; }
+  .cat-eval-count {
+    font-size: 9px; background: rgba(232,185,49,0.15); color: var(--accent);
+    padding: 1px 5px; border-radius: 999px; margin-left: 4px; font-weight: 600;
   }
 
   /* Subcategories */

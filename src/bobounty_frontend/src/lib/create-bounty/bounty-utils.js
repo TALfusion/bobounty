@@ -50,98 +50,18 @@ export const BOUNTY_TYPES = [
 
 export const CATEGORIES = [
   {
-    label: "Programming",
-    value: "programming",
+    label: "Development",
+    value: "development",
     subs: [
-      { label: "JavaScript / TypeScript", value: "javascript" },
-      { label: "Python", value: "python" },
-      { label: "Rust", value: "rust" },
-      { label: "Go", value: "go" },
-      { label: "Java / Kotlin", value: "java" },
-      { label: "C / C++", value: "cpp" },
-      { label: "Other Language", value: "programming-other" },
-    ],
-  },
-  {
-    label: "Smart Contracts",
-    value: "smart-contracts",
-    subs: [
-      { label: "Solidity (EVM)", value: "solidity" },
-      { label: "Motoko (ICP)", value: "motoko" },
-      { label: "Rust Canister (ICP)", value: "rust-canister" },
-      { label: "Soroban (Stellar)", value: "soroban" },
-      { label: "Move (Aptos/Sui)", value: "move" },
-      { label: "CosmWasm", value: "cosmwasm" },
-    ],
-  },
-  {
-    label: "Design",
-    value: "design",
-    subs: [
-      { label: "UI/UX Design", value: "ui-ux" },
-      { label: "Logo & Branding", value: "logo-branding" },
-      { label: "Illustrations", value: "illustrations" },
-      { label: "3D / Motion", value: "3d-motion" },
-    ],
-  },
-  {
-    label: "Content",
-    value: "content",
-    subs: [
-      { label: "Writing / Articles", value: "writing" },
-      { label: "Video Production", value: "video" },
-      { label: "Translation", value: "translation" },
-      { label: "Documentation", value: "documentation" },
+      { label: "Smart Contracts (Solidity)", value: "solidity" },
+      { label: "Smart Contracts (Rust)", value: "rust" },
     ],
   },
   {
     label: "Security",
     value: "security",
     subs: [
-      { label: "Smart Contract Audit", value: "contract-audit" },
-      { label: "Penetration Testing", value: "pentest" },
-      { label: "Bug Bounty", value: "bug-bounty" },
-      { label: "Code Review", value: "code-review" },
-    ],
-  },
-  {
-    label: "Research",
-    value: "research",
-    subs: [
-      { label: "Cryptography", value: "cryptography" },
-      { label: "Tokenomics", value: "tokenomics" },
-      { label: "Market Analysis", value: "market-analysis" },
-      { label: "Academic Paper", value: "academic" },
-    ],
-  },
-  {
-    label: "DevOps",
-    value: "devops",
-    subs: [
-      { label: "CI/CD Pipelines", value: "ci-cd" },
-      { label: "Infrastructure", value: "infrastructure" },
-      { label: "Monitoring", value: "monitoring" },
-      { label: "Docker / K8s", value: "docker-k8s" },
-    ],
-  },
-  {
-    label: "Community",
-    value: "community",
-    subs: [
-      { label: "Memes", value: "memes" },
-      { label: "Social Media", value: "social-media" },
-      { label: "Community Management", value: "community-mgmt" },
-      { label: "Events / AMAs", value: "events" },
-    ],
-  },
-  {
-    label: "Data",
-    value: "data",
-    subs: [
-      { label: "Data Analysis", value: "data-analysis" },
-      { label: "Machine Learning", value: "ml" },
-      { label: "Scraping / ETL", value: "scraping" },
-      { label: "Dashboards", value: "dashboards" },
+      { label: "Bug Hunting", value: "bug-hunting" },
     ],
   },
 ];
@@ -195,7 +115,9 @@ export function validateDescription(desc) {
 
 export function validateCategory(category, subcategory) {
   if (!category) return { valid: false, error: "Select a category" };
-  if (!subcategory) return { valid: false, error: "Select a subcategory" };
+  // Built-in categories require subcategory; dynamic categories don't
+  const builtIn = CATEGORIES.find(c => c.value === category);
+  if (builtIn && builtIn.subs.length > 0 && !subcategory) return { valid: false, error: "Select a subcategory" };
   return { valid: true, error: null };
 }
 

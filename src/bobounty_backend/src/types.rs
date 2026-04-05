@@ -97,11 +97,14 @@ pub const PROPOSER_THRESHOLD_DELTA: f64 = 5.0;
 pub const MIN_EVALUATORS: usize = 5;
 pub const MIN_EVALUATORS_FLOOR: usize = 3;
 pub const EVALUATOR_INVITE_MULTIPLIER: usize = 2;
-pub const INITIAL_REPUTATION: f64 = 0.8;
+pub const EVALUATOR_SCALE_DIVISOR: u64 = 100_000_000_00; // 100 ICP in e8s — 1 extra evaluator per 100 ICP
+pub const INITIAL_REPUTATION: f64 = 0.0; // RBTS: start at 0, must be earned
 pub const REPUTATION_MIN: f64 = 0.0;
 pub const REPUTATION_MAX: f64 = 3.0;
 pub const INACTIVITY_DECAY: f64 = 0.98;
 pub const INACTIVITY_PERIOD_NS: u64 = 30 * 24 * 60 * 60 * 1_000_000_000; // 30 days
+pub const REFERRAL_SHARE_PCT: u64 = 50; // referrer gets 50% of platform fee
+pub const REFERRAL_DURATION_NS: u64 = 90 * 24 * 60 * 60 * 1_000_000_000; // 3 months
 
 // ── Bounty types ──
 
@@ -250,6 +253,8 @@ impl Bounty {
 pub struct ReputationRecord {
     pub multiplier: f64,
     pub last_active: u64, // nanosecond timestamp
+    #[serde(default)]
+    pub current_streak: u64, // consecutive good evaluations
 }
 
 // ── User profile ──
@@ -443,6 +448,32 @@ pub struct HttpResponse {
     pub status_code: u16,
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
+}
+
+// ── Referral system ──
+
+#[derive(CandidType, Deserialize, Clone, Debug)]
+pub struct ReferralInfo {
+    pub referred_by: Principal,
+    pub registered_at: u64, // nanosecond timestamp
+}
+
+#[derive(CandidType, Deserialize, Clone, Debug, Default)]
+pub struct ReferralStats {
+    pub promo_code: Option<String>,
+    pub total_referrals: u64,
+    pub active_referrals: u64,
+    pub total_earned: HashMap<String, u64>,
+    pub referred_users: Vec<ReferredUserInfo>,
+}
+
+#[derive(CandidType, Deserialize, Clone, Debug)]
+pub struct ReferredUserInfo {
+    pub principal: Principal,
+    pub nickname: String,
+    pub registered_at: u64,
+    pub bounties_created: u64,
+    pub bounties_submitted: u64,
 }
 
 #[derive(CandidType, Deserialize, Clone, Debug)]

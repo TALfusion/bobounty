@@ -1,5 +1,6 @@
 <script>
   import { toPrincipal, shortPrincipal, formatICP, parseError } from '$lib/utils.js';
+  import { CATEGORIES } from '$lib/create-bounty/bounty-utils.js';
 
   let { backend, principal, onback, onnavigate } = $props();
 
@@ -18,13 +19,37 @@
   let openFaq = $state(null);
   let activeTab = $state("categories"); // "categories" | "pending" | "howto"
 
-  const defaultCategories = [
-    { name: "design", icon: "M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5", label: "Design" },
-    { name: "development", icon: "M16 18l6-6-6-6M8 6l-6 6 6 6", label: "Development" },
-    { name: "security", icon: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z", label: "Security" },
-    { name: "writing", icon: "M17 3a2.83 2.83 0 114 4L7.5 20.5 2 22l1.5-5.5L17 3z", label: "Writing" },
-    { name: "research", icon: "M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2zM22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z", label: "Research" },
-  ];
+  const categoryIcons = {
+    development: "M16 18l6-6-6-6M8 6l-6 6 6 6",
+    security: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z",
+    solidity: "M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5",
+    rust: "M16 18l6-6-6-6M8 6l-6 6 6 6",
+    "bug-hunting": "M22 11.08V12a10 10 0 11-5.93-9.14M22 4L12 14.01l-3-3",
+  };
+  const defaultIcon = "M4 6h16M4 12h16M4 18h7";
+
+  // Flat list of all subcategories for backward compat
+  const defaultCategories = CATEGORIES.flatMap(c =>
+    c.subs.map(s => ({ name: s.value, label: s.label, icon: categoryIcons[s.value] || defaultIcon, parent: c.value }))
+  );
+
+  let expandedGroup = $state(null);
+
+  // Load all categories from evaluator pool (for "Join" suggestions)
+  let poolCategories = $state([]);
+
+  async function loadPoolCategories() {
+    try {
+      const cats = await backend.list_evaluator_categories?.();
+      if (cats) {
+        const defaultNames = new Set(defaultCategories.map(c => c.name));
+        poolCategories = cats
+          .filter(([name]) => !defaultNames.has(name))
+          .filter(([, count]) => count >= 1) // show to evaluators at 1+, but creators see at 10+
+          .sort((a, b) => Number(b[1]) - Number(a[1]));
+      }
+    } catch {}
+  }
 
   async function loadData() {
     loading = true;
@@ -48,6 +73,7 @@
       console.error("Failed to load evaluator data:", e);
     }
     loading = false;
+    loadPoolCategories();
   }
 
   $effect(() => { if (principal) loadData(); });
@@ -151,7 +177,18 @@
   }
 
   let registeredCategories = $derived(reputationMap.map(([cat]) => cat));
-  let suggestedCategories = $derived(defaultCategories.filter(c => !registeredCategories.includes(c.name)));
+  let suggestedCategories = $derived([
+    ...defaultCategories.filter(c => !registeredCategories.includes(c.name)),
+    ...poolCategories
+      .filter(([name]) => !registeredCategories.includes(name))
+      .filter(([name]) => !defaultCategories.some(d => d.name === name))
+      .map(([name, count]) => ({
+        name,
+        label: name.charAt(0).toUpperCase() + name.slice(1),
+        icon: "M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5",
+        evaluatorCount: Number(count),
+      })),
+  ]);
   let avgReputation = $derived(reputationMap.length > 0
     ? reputationMap.reduce((sum, [,m]) => sum + m, 0) / reputationMap.length
     : 0
@@ -391,20 +428,68 @@
         <!-- Register -->
         <div class="register-section">
           <h3 class="reg-title">Join a category</h3>
-          <div class="reg-chips">
-            {#each suggestedCategories as cat}
-              <button class="reg-chip" class:active={newCategory === cat.name} onclick={() => newCategory = cat.name}>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="{cat.icon}"/></svg>
-                {cat.label}
-              </button>
+
+          <!-- Grouped categories -->
+          <div class="cat-groups">
+            {#each CATEGORIES as group}
+              {@const groupIcon = categoryIcons[group.value] || defaultIcon}
+              {@const unregisteredSubs = group.subs.filter(s => !registeredCategories.includes(s.value))}
+              {@const registeredCount = group.subs.filter(s => registeredCategories.includes(s.value)).length}
+              <div class="cat-group" class:expanded={expandedGroup === group.value}>
+                <button class="cat-group-header" onclick={() => expandedGroup = expandedGroup === group.value ? null : group.value}>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="{groupIcon}"/></svg>
+                  <span class="cat-group-name">{group.label}</span>
+                  {#if registeredCount > 0}
+                    <span class="cat-group-badge">{registeredCount}/{group.subs.length}</span>
+                  {/if}
+                  <svg class="cat-group-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+                </button>
+                {#if expandedGroup === group.value}
+                  <div class="cat-subs">
+                    {#each group.subs as sub}
+                      {@const isReg = registeredCategories.includes(sub.value)}
+                      <button
+                        class="cat-sub"
+                        class:registered={isReg}
+                        class:selected={newCategory === sub.value}
+                        onclick={() => { if (!isReg) newCategory = sub.value; }}
+                        disabled={isReg}
+                      >
+                        <span class="cat-sub-name">{sub.label}</span>
+                        {#if isReg}
+                          <span class="cat-sub-check">
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6L9 17l-5-5"/></svg>
+                          </span>
+                        {/if}
+                      </button>
+                    {/each}
+                  </div>
+                {/if}
+              </div>
             {/each}
           </div>
+
+          <!-- Pool categories (from other users) -->
+          {#if poolCategories.length > 0}
+            <div class="pool-section">
+              <span class="pool-label">Community categories</span>
+              <div class="reg-chips">
+                {#each poolCategories.filter(([name]) => !registeredCategories.includes(name)).slice(0, 10) as [name, count]}
+                  <button class="reg-chip" class:active={newCategory === name} onclick={() => newCategory = name}>
+                    {name}
+                    <span class="pool-count">{Number(count)}</span>
+                  </button>
+                {/each}
+              </div>
+            </div>
+          {/if}
+
           <div class="reg-row">
             <input
               class="reg-input"
               type="text"
               bind:value={newCategory}
-              placeholder="Custom category name..."
+              placeholder="Custom category or select above..."
               onkeydown={(e) => e.key === "Enter" && register(newCategory)}
             />
             <button class="reg-btn" onclick={() => register(newCategory)} disabled={!newCategory.trim() || registering}>
@@ -755,6 +840,48 @@
     border-radius: var(--radius-lg); padding: 20px;
   }
   .reg-title { font-size: 0.88rem; font-weight: 600; margin-bottom: 12px; }
+  /* ── Category groups ── */
+  .cat-groups { display: flex; flex-direction: column; gap: 4px; margin-bottom: 14px; }
+  .cat-group {
+    background: rgba(255,255,255,0.02); border: 1px solid var(--border);
+    border-radius: 10px; overflow: hidden; transition: border-color 0.15s;
+  }
+  .cat-group.expanded { border-color: rgba(232,185,49,0.15); }
+  .cat-group-header {
+    display: flex; align-items: center; gap: 10px; width: 100%;
+    padding: 12px 14px; background: none; text-align: left;
+    color: var(--text-dim); font-size: 0.85rem; font-weight: 600;
+    transition: all 0.15s;
+  }
+  .cat-group-header:hover { background: rgba(255,255,255,0.02); }
+  .cat-group-name { flex: 1; }
+  .cat-group-badge {
+    font-size: 0.65rem; font-weight: 700; padding: 2px 8px;
+    background: rgba(232,185,49,0.1); color: var(--accent);
+    border-radius: 6px;
+  }
+  .cat-group-chevron { color: var(--text-muted); transition: transform 0.2s; flex-shrink: 0; }
+  .cat-group.expanded .cat-group-chevron { transform: rotate(180deg); }
+
+  .cat-subs {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 4px; padding: 4px 10px 10px;
+  }
+  .cat-sub {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 9px 12px; border-radius: 8px;
+    background: rgba(255,255,255,0.02); border: 1px solid transparent;
+    color: var(--text-dim); font-size: 0.82rem; transition: all 0.12s;
+  }
+  .cat-sub:hover:not(:disabled) { background: rgba(232,185,49,0.04); border-color: rgba(232,185,49,0.1); }
+  .cat-sub.selected { border-color: var(--accent); background: rgba(232,185,49,0.06); color: var(--accent); font-weight: 600; }
+  .cat-sub.registered { opacity: 0.5; cursor: default; }
+  .cat-sub-check { color: var(--green); }
+
+  .pool-section { margin-bottom: 12px; }
+  .pool-label { font-size: 0.7rem; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; display: block; margin-bottom: 8px; }
+  .pool-count { font-size: 0.65rem; color: var(--text-muted); margin-left: 4px; }
+
   .reg-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
   .reg-chip {
     display: flex; align-items: center; gap: 6px;

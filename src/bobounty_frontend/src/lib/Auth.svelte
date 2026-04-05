@@ -1,9 +1,23 @@
 <script>
   import { get } from 'svelte/store';
-  import { isAuthenticated, actor, login, loginWithGoogle, loginWithMnemonic, generateMnemonic, validateMnemonic, logout } from '$lib/auth.js';
+  import { isAuthenticated, actor, login, loginWithGoogle, loginWithMnemonic, generateMnemonic, validateMnemonic, logout, needsPasswordSetup, setSessionPassword, saveEncryptedMnemonic } from '$lib/auth.js';
   import { toastSuccess } from '$lib/toast.svelte.js';
+  import CropModal from '$lib/CropModal.svelte';
 
   let { onauthenticated } = $props();
+
+  // Registration multi-step: 1=profile, 2=avatar, 3=auth, 4=password
+  let regStep = $state(1);
+  let regNickname = $state('');
+  let regBio = $state('');
+  let regPromoCode = $state(typeof localStorage !== 'undefined' ? (localStorage.getItem('bobounty_referrer') || '') : '');
+  let regAvatarPreview = $state('');
+  let regAvatarBytes = $state(null);
+  let cropSrc = $state('');
+  let pwdInput = $state('');
+  let pwdConfirm = $state('');
+  let pwdError = $state('');
+  let pwdSaving = $state(false);
 
   let mode = $state('login');
   let showMnemonic = $state(false);
@@ -23,14 +37,27 @@
 
   let animKey = $state(0);
 
-  $effect(() => {
-    const unsub = isAuthenticated.subscribe(async (auth) => {
-      if (auth) {
-        if (onauthenticated) onauthenticated();
-      }
-    });
-    return unsub;
-  });
+  // Called after successful login/register auth
+  async function onAuthSuccess() {
+    if (mode === 'register' && regNickname.trim()) {
+      try {
+        const a = get(actor);
+        if (a) {
+          await a.update_profile(regNickname.trim(), '', regBio.trim(), {
+            show_total_earned: true, show_total_spent: true, show_submitted: true,
+            show_won: true, show_win_rate: true, show_created: true, show_bounty_history: true
+          });
+          if (regAvatarBytes) await a.update_avatar([...regAvatarBytes]);
+          if (regPromoCode.trim()) {
+            try { await a.set_referrer_by_code(regPromoCode.trim()); } catch {}
+          }
+        }
+      } catch (e) { console.error('Profile creation:', e); }
+      // Check if password step needed (mnemonic only)
+      if (get(needsPasswordSetup)) { regStep = 4; return; }
+    }
+    if (onauthenticated) onauthenticated();
+  }
 
   function switchMode(newMode) {
     mode = newMode;
@@ -44,7 +71,57 @@
     verifyError = '';
     mnemonicRevealed = false;
     mnemonicCopied = false;
+    regStep = 1; regNickname = ''; regBio = ''; regPromoCode = '';
+    regAvatarPreview = ''; regAvatarBytes = null;
+    pwdInput = ''; pwdConfirm = ''; pwdError = '';
     animKey++;
+  }
+
+  // Step navigation
+  function goToAvatar() {
+    if (!regNickname.trim()) { error = 'Nickname is required'; return; }
+    if (regNickname.trim().length > 50) { error = 'Max 50 characters'; return; }
+    error = ''; regStep = 2;
+  }
+  function goToAuth() { regStep = 3; }
+
+  // Avatar crop
+  function handleAvatarSelect(e) {
+    const file = e.target?.files?.[0];
+    if (!file || !file.type.startsWith('image/')) return;
+    if (cropSrc) URL.revokeObjectURL(cropSrc);
+    cropSrc = URL.createObjectURL(file);
+    if (e.target) e.target.value = '';
+  }
+  function handleCropReupload(e) {
+    const file = e.target?.files?.[0];
+    if (!file) return;
+    if (cropSrc) URL.revokeObjectURL(cropSrc);
+    cropSrc = URL.createObjectURL(file);
+    if (e.target) e.target.value = '';
+  }
+  async function handleCropConfirm(blob) {
+    if (cropSrc) URL.revokeObjectURL(cropSrc);
+    cropSrc = '';
+    regAvatarBytes = new Uint8Array(await blob.arrayBuffer());
+    if (regAvatarPreview) URL.revokeObjectURL(regAvatarPreview);
+    regAvatarPreview = URL.createObjectURL(blob);
+  }
+  function handleCropCancel() { if (cropSrc) URL.revokeObjectURL(cropSrc); cropSrc = ''; }
+  function removeAvatar() { if (regAvatarPreview) URL.revokeObjectURL(regAvatarPreview); regAvatarPreview = ''; regAvatarBytes = null; }
+
+  // Password step
+  async function submitPassword(e) {
+    e?.preventDefault();
+    pwdError = '';
+    if (pwdInput.length < 4) { pwdError = 'Min 4 characters'; return; }
+    if (pwdInput !== pwdConfirm) { pwdError = 'Passwords do not match'; return; }
+    pwdSaving = true;
+    await setSessionPassword(pwdInput);
+    const pending = localStorage.getItem('bobounty_pending_mnemonic');
+    if (pending) { await saveEncryptedMnemonic(pending, pwdInput); localStorage.removeItem('bobounty_pending_mnemonic'); }
+    pwdInput = ''; pwdConfirm = ''; pwdSaving = false;
+    if (onauthenticated) onauthenticated();
   }
 
   function openMnemonicFlow() {
@@ -80,7 +157,11 @@
       return;
     }
     mnemonicLoading = true;
-    try { await loginWithMnemonic(mnemonicGenerated); }
+    try {
+      localStorage.setItem('bobounty_pending_mnemonic', mnemonicGenerated);
+      await loginWithMnemonic(mnemonicGenerated);
+      await onAuthSuccess();
+    }
     catch (e) { error = 'Authentication failed.'; }
     mnemonicLoading = false;
   }
@@ -92,20 +173,20 @@
     if (!valid) { error = 'Invalid mnemonic (must be 12 valid BIP39 words).'; return; }
     error = '';
     mnemonicLoading = true;
-    try { await loginWithMnemonic(phrase); }
+    try { await loginWithMnemonic(phrase); await onAuthSuccess(); }
     catch (e) { error = 'Authentication failed.'; }
     mnemonicLoading = false;
   }
 
   async function handleII() {
     iiLoading = true; error = '';
-    try { await login(); } catch (e) { error = 'Internet Identity authentication failed.'; }
+    try { await login(); await onAuthSuccess(); } catch (e) { error = 'Internet Identity authentication failed.'; }
     iiLoading = false;
   }
 
   async function handleGoogle() {
     googleLoading = true; error = '';
-    try { await loginWithGoogle(); } catch (e) { error = 'Google authentication failed.'; }
+    try { await loginWithGoogle(); await onAuthSuccess(); } catch (e) { error = 'Google authentication failed.'; }
     googleLoading = false;
   }
 
@@ -118,10 +199,68 @@
   <div class="auth-card">
       {#key animKey}
         <div class="card-content fade-in">
-          <div class="card-icon"><img src="/logo.png" alt="BoBounty" width="72" height="72" /></div>
           {#if mode === 'register'}
-            <h2>Create Account</h2>
-            <p class="subtitle">Choose how you want to create your account.</p>
+            <div class="reg-steps">
+              {#each [1,2,3,4] as s, i}
+                {#if i > 0}<span class="reg-line" class:done={regStep > s - 1}></span>{/if}
+                <span class="reg-dot" class:active={regStep === s} class:done={regStep > s}>{s}</span>
+              {/each}
+            </div>
+          {/if}
+
+          <div class="card-icon"><img src="/logo.png" alt="BoBounty" width="72" height="72" /></div>
+
+          <!-- REGISTER STEP 1: Profile -->
+          {#if mode === 'register' && regStep === 1}
+            <h2>Create your profile</h2>
+            <p class="subtitle">How should others see you?</p>
+            {#if error}<div class="error-msg">{error}</div>{/if}
+            <div class="field"><label>Nickname</label><input type="text" bind:value={regNickname} maxlength="50" placeholder="Your nickname" onkeydown={(e) => { if (e.key === 'Enter') goToAvatar(); }} /></div>
+            <div class="field"><label>Bio (optional)</label><textarea class="mnemonic-textarea" bind:value={regBio} maxlength="200" placeholder="Short bio..." rows="2" style="font-family:inherit;"></textarea></div>
+            <div class="field"><label>Promo code (optional)</label><input type="text" bind:value={regPromoCode} maxlength="20" placeholder="e.g. VLADIMIR" /></div>
+            <button class="method-btn ii-btn" onclick={goToAvatar} disabled={!regNickname.trim()}>Continue</button>
+            <div class="toggle-mode"><span>Already have an account?</span><button class="link-btn" onclick={() => switchMode('login')}>Sign in</button></div>
+
+          <!-- REGISTER STEP 2: Avatar -->
+          {:else if mode === 'register' && regStep === 2}
+            <h2>Add a photo</h2>
+            <p class="subtitle">Upload a profile picture (optional).</p>
+            {#if error}<div class="error-msg">{error}</div>{/if}
+            <div style="display:flex;justify-content:center;margin-bottom:1rem;">
+              {#if regAvatarPreview}
+                <div style="position:relative;">
+                  <img src={regAvatarPreview} alt="Avatar" style="width:120px;height:120px;border-radius:50%;object-fit:cover;border:2px solid var(--accent);" />
+                  <button style="position:absolute;top:-4px;right:-4px;width:24px;height:24px;background:var(--bg-card);border:1px solid var(--border);border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--text-muted);" onclick={removeAvatar}>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+                  </button>
+                </div>
+              {:else}
+                <label style="width:120px;height:120px;border-radius:50%;border:2px dashed rgba(232,185,49,0.2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;cursor:pointer;color:var(--text-muted);transition:border-color 0.2s;">
+                  <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>
+                  <span style="font-size:0.72rem;">Upload</span>
+                  <input type="file" accept="image/*" onchange={handleAvatarSelect} hidden />
+                </label>
+              {/if}
+            </div>
+            <button class="method-btn ii-btn" onclick={goToAuth}>{regAvatarPreview ? 'Continue' : 'Skip'}</button>
+            <button class="mnemonic-back" onclick={() => regStep = 1}>Back</button>
+
+          <!-- REGISTER STEP 4: Password -->
+          {:else if mode === 'register' && regStep === 4}
+            <h2>Set session password</h2>
+            <p class="subtitle">Protects your account on this device.</p>
+            {#if pwdError}<div class="error-msg">{pwdError}</div>{/if}
+            <form onsubmit={submitPassword}>
+              <div class="field"><label>Password</label><input type="password" bind:value={pwdInput} placeholder="Min 4 characters" required minlength="4" /></div>
+              <div class="field"><label>Confirm</label><input type="password" bind:value={pwdConfirm} placeholder="Confirm password" required /></div>
+              <button type="submit" class="method-btn ii-btn" disabled={pwdSaving}>{pwdSaving ? 'Setting...' : 'Complete Setup'}</button>
+            </form>
+
+          <!-- REGISTER STEP 3 (auth) or LOGIN -->
+          {:else}
+          {#if mode === 'register' && regStep === 3}
+            <h2>Secure your account</h2>
+            <p class="subtitle">Choose how you want to sign in.</p>
           {:else}
             <h2>Welcome Back</h2>
             <p class="subtitle">Sign in to your account.</p>
@@ -266,19 +405,29 @@
             {/if}
           </div>
 
+          {#if mode === 'register' && regStep === 3}
+            <button class="mnemonic-back" onclick={() => regStep = 2}>Back</button>
+          {/if}
+
           <div class="toggle-mode">
             {#if mode === 'login'}
               <span>Don't have an account?</span>
               <button class="link-btn" onclick={() => switchMode('register')}>Create one</button>
-            {:else}
+            {:else if mode === 'register' && regStep === 3}
               <span>Already have an account?</span>
               <button class="link-btn" onclick={() => switchMode('login')}>Sign in</button>
             {/if}
           </div>
+
+          {/if}<!-- close steps -->
         </div>
       {/key}
     </div>
 </div>
+
+{#if cropSrc}
+  <CropModal imageSrc={cropSrc} onConfirm={handleCropConfirm} onCancel={handleCropCancel} onReupload={handleCropReupload} />
+{/if}
 
 <style>
   .auth-page {
@@ -403,4 +552,15 @@
   }
   .link-btn { background: none; border: none; color: var(--accent); font-size: 0.88rem; font-weight: 600; cursor: pointer; padding: 0; transition: color 0.2s; }
   .link-btn:hover { color: #fcd34d; }
+
+  /* Registration steps */
+  .reg-steps { display: flex; align-items: center; justify-content: center; margin-bottom: 1rem; }
+  .reg-dot {
+    width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+    font-size: 0.72rem; font-weight: 700; border: 2px solid rgba(232,185,49,0.2); color: var(--text-muted);
+  }
+  .reg-dot.active { border-color: var(--accent); color: var(--accent); background: rgba(232,185,49,0.1); }
+  .reg-dot.done { border-color: #22c55e; color: #22c55e; background: rgba(34,197,94,0.1); }
+  .reg-line { width: 32px; height: 2px; background: rgba(232,185,49,0.15); }
+  .reg-line.done { background: #22c55e; }
 </style>

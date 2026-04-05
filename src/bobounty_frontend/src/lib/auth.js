@@ -59,8 +59,8 @@ export async function initAuth() {
     } else {
       await handleAuthenticated(client, savedMethod);
       isUnlocked.set(true);
-      // Prompt password setup after first II/NFID login
-      needsPasswordSetup.set(true);
+      // Prompt password setup only if not already set
+      if (!isPasswordSet()) needsPasswordSetup.set(true);
     }
   }
 }
@@ -278,8 +278,8 @@ export async function loginWithMnemonic(mnemonic) {
   sessionStorage.setItem('bobounty_pending_mnemonic', mnemonic.trim().toLowerCase().replace(/\s+/g, ' '));
 
   await setIdentity(identity, 'mnemonic');
-  // Trigger password setup prompt
-  needsPasswordSetup.set(true);
+  // Trigger password setup only if not already set
+  if (!isPasswordSet()) needsPasswordSetup.set(true);
 }
 
 // ============================================================

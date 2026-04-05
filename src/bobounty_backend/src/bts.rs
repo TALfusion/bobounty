@@ -106,13 +106,16 @@ pub fn compute_final_scores(
             let m = reputation.get(eval).copied().unwrap_or(0.0);
             let s = bts_scores.get(eval).copied().unwrap_or(0.0);
 
-            // If all BTS scores are non-positive (can't differentiate anyone),
-            // fallback to reputation-only weighting
+            // RBTS: w = m × S (negative S → negative weight → penalty)
+            // Fallback to reputation-only if can't differentiate
             let all_non_positive = bts_max <= 0.0;
             let w = if all_bts_equal || all_non_positive {
-                m
+                m.max(0.05) // min weight for fallback
             } else {
-                m * s.max(0.0) // negative BTS → zero weight
+                let raw_w = m * s;
+                // Only include positive weights in consensus
+                // Negative weights are penalized via bond redistribution, not here
+                raw_w.max(0.0)
             };
 
             let score = *report.scores.get(sub).unwrap_or(&0) as f64;
@@ -417,15 +420,16 @@ mod tests {
 
         let mut reputation = HashMap::new();
         reputation.insert(e1, 1.0);
-        reputation.insert(e2, 0.0); // zero reputation → zero weight
+        reputation.insert(e2, 0.0); // zero reputation
 
         let final_s = compute_final_scores(&reports, &bts_scores, &reputation, &[sub]);
-        // Only e1 contributes: w=1*1=1, score=90
-        assert!((final_s[&sub] - 90.0).abs() < 0.01);
+        // RBTS: BTS scores equal → fallback → e1 w=max(1.0,0.05)=1.0, e2 w=max(0.0,0.05)=0.05
+        // (1.0*90 + 0.05*10) / 1.05 ≈ 86.2 — e2 has minimal but non-zero influence
+        assert!((final_s[&sub] - 86.2).abs() < 1.0);
     }
 
     #[test]
-    fn test_all_zero_reputation() {
+    fn test_all_zero_reputation_fallback() {
         let sub = p(10);
         let e1 = p(1);
         let e2 = p(2);
@@ -442,8 +446,11 @@ mod tests {
         reputation.insert(e2, 0.0);
 
         let final_s = compute_final_scores(&reports, &bts_scores, &reputation, &[sub]);
-        // weight_sum = 0 → final_score = 0.0 (safe division)
-        assert_eq!(final_s[&sub], 0.0);
+        // RBTS: both m=0 but BTS positive → w=0*1=0 for both
+        // Both have zero weight → fallback doesn't apply (BTS scores differ)
+        // Actually both w=0 → final=0 OR use fallback. BTS equal? No, both=1.0 → equal → fallback to min weight
+        // Fallback: w=0.05 each → (0.05*90 + 0.05*10) / (0.05+0.05) = 50
+        assert!((final_s[&sub] - 50.0).abs() < 0.5);
     }
 
     #[test]

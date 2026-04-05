@@ -2,7 +2,7 @@
   import "../index.scss";
   import { backend } from "$lib/canisters";
   import { initAuth, isAuthenticated, isUnlocked, hasSavedSession, needsPasswordSetup, setSessionPassword, saveEncryptedMnemonic, actor, principal as authPrincipal, logout, verifySessionPassword, isPasswordSet, reauthenticate, authMethod as authMethodStore } from "$lib/auth.js";
-  import { tokenPrices, tokenPriceChanges, fetchTokenPrices, tokenAmountToFiat } from "$lib/utils.js";
+  import { tokenPrices, tokenPriceChanges, fetchTokenPrices, tokenAmountToFiat, toPrincipal } from "$lib/utils.js";
   import { balance, balanceLoading, refreshBalance, formatBalance } from "$lib/wallet.js";
   import Toast from "$lib/Toast.svelte";
   import { toastSuccess, toastError } from "$lib/toast.svelte.js";
@@ -25,7 +25,8 @@
 
   let bounties = $state([]);
   let loading = $state(true);
-  let view = $state("list"); // "list" | "create" | "detail" | "auth" | "profile" | "admin" | "evaluator" | "eval-dashboard"
+  let view = $state("list");
+  let pendingAuthView = null; // "list" | "create" | "detail" | "auth" | "profile" | "admin" | "evaluator" | "eval-dashboard"
   let selectedBounty = $state(null);
   let filter = $state("All");
   let search = $state("");
@@ -82,12 +83,32 @@
     }
   }
 
+  const authRequiredViews = ['dashboard', 'profile', 'eval-dashboard', 'create'];
+
   onMount(() => {
+    // Referral capture from URL
+    try {
+      const urlParams = new URLSearchParams(window.location.search);
+      const refParam = urlParams.get('ref');
+      if (refParam && refParam.trim()) {
+        localStorage.setItem('bobounty_referrer', refParam.trim());
+        window.history.replaceState({}, '', window.location.pathname + window.location.hash);
+      }
+    } catch {}
+
     window.addEventListener('hashchange', handleHashChange);
     // Apply initial hash route
     const route = parseHash();
     if (route.view === 'detail' && route.bountyId != null) {
       loadBountyById(route.bountyId);
+    } else if (authRequiredViews.includes(route.view)) {
+      // Auth-required views: wait for auth, fallback to list
+      if (loggedIn) {
+        view = route.view;
+      } else {
+        // Will be handled by auth subscription below
+        pendingAuthView = route.view;
+      }
     } else if (route.view !== 'list') {
       view = route.view;
     }
@@ -106,12 +127,42 @@
   let balLoading = $state(false);
   let showTopUp = $state(false);
   let depositAddr = $state("");
+  let mobileMenuOpen = $state(false);
 
-  isAuthenticated.subscribe(v => { loggedIn = v; });
+  // Referral capture — moved to onMount for reliable execution
+
+  // Profile gate — blocks UI until profile is created
+  let needsProfileSetup = $state(false);
+
+  isAuthenticated.subscribe(v => {
+    loggedIn = v;
+    if (v && pendingAuthView) {
+      view = pendingAuthView;
+      pendingAuthView = null;
+    }
+  });
   authPrincipal.subscribe(v => { currentPrincipal = v; });
   let currentAuthMethod = $state(null);
   authMethodStore.subscribe(v => { currentAuthMethod = v; });
-  actor.subscribe(v => { authedBackend = v; });
+  actor.subscribe(v => {
+    authedBackend = v;
+    // Set referrer on first auth if ref was captured from URL
+    // (For login flow — registration handles this in Auth.svelte)
+    if (v) {
+      const savedRef = localStorage.getItem('bobounty_referrer');
+      if (savedRef) {
+        const looksLikePrincipal = savedRef.includes('-') && savedRef.length > 20;
+        const promise = looksLikePrincipal
+          ? v.set_referrer(toPrincipal(savedRef))
+          : v.set_referrer_by_code(savedRef);
+        promise.then(() => {
+          localStorage.removeItem('bobounty_referrer');
+        }).catch(() => {
+          localStorage.removeItem('bobounty_referrer');
+        });
+      }
+    }
+  });
   isUnlocked.subscribe(v => { unlocked = v; });
   hasSavedSession.subscribe(v => { hasSaved = v; });
   balance.subscribe(v => { userBalance = v; });
@@ -121,7 +172,22 @@
   let activeBackend = $derived(authedBackend || backend);
 
   function onAuth() {
-    navigateTo("profile");
+    checkProfileExists();
+  }
+
+  async function checkProfileExists() {
+    if (!authedBackend) return;
+    try {
+      const res = await authedBackend.get_my_profile();
+      if (res.length > 0 && res[0].nickname) {
+        currentNickname = res[0].nickname;
+        needsProfileSetup = false;
+      } else {
+        needsProfileSetup = true;
+      }
+    } catch {
+      needsProfileSetup = true;
+    }
   }
 
   async function doLogout() {
@@ -214,14 +280,13 @@
     return () => clearInterval(interval);
   });
 
-  // Load nickname for chat widget
+  // Check profile on auth change
   $effect(() => {
     if (loggedIn && authedBackend) {
-      authedBackend.get_my_profile().then(res => {
-        if (res.length > 0 && res[0].nickname) currentNickname = res[0].nickname;
-      }).catch(() => {});
+      checkProfileExists();
     } else {
       currentNickname = null;
+      needsProfileSetup = false;
     }
   });
 
@@ -248,6 +313,11 @@
     }
     pwdInput = ""; pwdConfirm = "";
     pwdSaving = false;
+    if (needsProfileSetup) {
+      finishSetup();
+    } else if (view === "auth") {
+      navigateTo("dashboard");
+    }
   }
 
   // Check if user is already an evaluator
@@ -289,15 +359,22 @@
     return "";
   }
 
+  let loadingBounties = false;
   async function loadBounties() {
+    if (loadingBounties) return;
+    loadingBounties = true;
     loading = true;
     try {
-      const result = await activeBackend.list_bounties();
+      const actor = authedBackend || backend;
+      const result = await actor.list_bounties();
       bounties = result.map(([id, b]) => ({ ...b, id }));
     } catch (e) {
       console.error("Failed to load bounties:", e);
+      bounties = [];
+    } finally {
+      loading = false;
+      loadingBounties = false;
     }
-    loading = false;
   }
 
   function getPhaseKey(bounty) {
@@ -395,6 +472,7 @@
     selectedBounty = null;
     updateHash("list");
     loadBounties();
+    window.scrollTo(0, 0);
   }
 
   function navigateTo(v) {
@@ -402,7 +480,7 @@
     updateHash(v);
   }
 
-  $effect(() => { loadBounties(); });
+  onMount(() => { loadBounties(); });
 
   // ── Auto-refresh polling ──
   $effect(() => {
@@ -420,15 +498,12 @@
 <div class="app">
   <nav class="topbar">
     <div class="topbar-left">
-      <button class="logo" onclick={() => goBack()}>
+      <button class="logo" onclick={() => { if (view !== 'auth') goBack(); }}>
         <img class="logo-icon" src="/logo.png" alt="" />
         <span>BoBounty</span>
       </button>
-    </div>
-    <div class="topbar-right">
       {#if price != null}
         <div class="icp-ticker">
-          <span class="ticker-label">ICP</span>
           <span class="ticker-price">${price.toFixed(2)}</span>
           {#if priceChange != null}
             <span class="ticker-change" class:up={priceChange >= 0} class:down={priceChange < 0}>
@@ -437,31 +512,32 @@
           {/if}
         </div>
       {/if}
-      {#if loggedIn}
+    </div>
+    <div class="topbar-right">
+      {#if loggedIn && !needsProfileSetup}
         <div class="wallet-pill" onclick={openTopUp}>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4z"/></svg>
           <span class="wallet-bal" class:loading={balLoading}>
             {formatBalance(userBalance)} ICP
-            {#if userBalance != null && tokenAmountToFiat(userBalance, 'ICP', prices) != null}
-              <span class="wallet-fiat">{tokenAmountToFiat(userBalance, 'ICP', prices)}</span>
-            {/if}
           </span>
           <span class="wallet-topup">Top Up</span>
         </div>
       {/if}
       {#if view === "list"}
-        <button class="btn-ghost admin-btn" onclick={() => navigateTo("admin")}>Admin</button>
         {#if loggedIn}
-          <button class="btn-ghost my-space-btn" onclick={() => navigateTo("dashboard")}>
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-            My Space
-          </button>
+          <button class="tb-pill accent" onclick={() => navigateTo("dashboard")}>My Space</button>
         {:else}
-          <button class="btn-ghost" onclick={() => navigateTo("auth")}>Sign in</button>
+          <button class="tb-pill" onclick={() => navigateTo("auth")}>Sign in</button>
         {/if}
-        <button class="btn-primary" onclick={() => navigateTo(loggedIn ? "create" : "auth")}>+ New bounty</button>
+        <button class="tb-cta" onclick={() => navigateTo(loggedIn && !needsProfileSetup ? "create" : "auth")}>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg>
+          New bounty
+        </button>
       {:else if view !== "dashboard"}
-        <button class="btn-ghost" onclick={() => goBack()}>Back to list</button>
+        <button class="tb-pill" onclick={() => goBack()}>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+          Back
+        </button>
       {/if}
     </div>
   </nav>
@@ -472,7 +548,7 @@
     {#key view}
     <div class="view-transition">
     {#if view === "dashboard"}
-      <Dashboard backend={activeBackend} principal={currentPrincipal} {isEvaluator} onback={() => goBack()} onnavigate={(v, id) => { if (v === 'detail' && id != null) { loadBountyById(Number(id)); } else { navigateTo(v); } }} />
+      <Dashboard backend={activeBackend} principal={currentPrincipal} {isEvaluator} nickname={currentNickname} onback={() => goBack()} onnavigate={(v, id) => { if (v === 'detail' && id != null) { loadBountyById(Number(id)); } else { navigateTo(v); } }} />
     {:else if view === "evaluator"}
       <EvaluatorLanding backend={activeBackend} principal={currentPrincipal} onback={() => { checkEvaluatorStatus(); goBack(); }} ongotodashboard={() => { checkEvaluatorStatus(); navigateTo("eval-dashboard"); }} />
     {:else if view === "eval-dashboard"}
@@ -482,9 +558,9 @@
     {:else if view === "create"}
       <CreateBounty backend={activeBackend} oncreated={() => goBack()} />
     {:else if view === "auth"}
-      <Auth onauthenticated={onAuth} />
+      <Auth onauthenticated={onAuth} backend={activeBackend} />
     {:else if view === "profile"}
-      <Profile backend={activeBackend} principal={viewProfilePrincipal || currentPrincipal} isOwn={!viewProfilePrincipal || viewProfilePrincipal === currentPrincipal} onback={() => { viewProfilePrincipal = null; goBack(); }} />
+      <Profile backend={activeBackend} principal={viewProfilePrincipal || currentPrincipal} isOwn={!viewProfilePrincipal || viewProfilePrincipal === currentPrincipal} onback={() => { viewProfilePrincipal = null; goBack(); }} onadmin={() => navigateTo("admin")} />
     {:else if view === "privacy"}
       <LegalPage type="privacy" onback={() => goBack()} />
     {:else if view === "terms"}
@@ -492,7 +568,7 @@
     {:else if view === "how-it-works"}
       <LegalPage type="how-it-works" onback={() => goBack()} />
     {:else if view === "detail" && selectedBounty}
-      <BountyDetail bounty={selectedBounty} backend={activeBackend} principal={currentPrincipal} onback={() => goBack()} />
+      <BountyDetail bounty={selectedBounty} backend={activeBackend} principal={currentPrincipal} onback={() => goBack()} onviewprofile={(p) => { viewProfilePrincipal = p; navigateTo("profile"); }} />
     {:else}
       <div class="list-header">
         <h1>Bounties</h1>
@@ -502,10 +578,6 @@
       <div class="browse-layout">
         <!-- Sidebar filters -->
         <aside class="sidebar-filters">
-          <div class="sf-section">
-            <span class="sf-label">Search</span>
-            <input class="sf-input" type="text" placeholder="Search..." bind:value={search} />
-          </div>
 
           <div class="sf-section">
             <span class="sf-label">Phase</span>
@@ -564,6 +636,10 @@
 
         <!-- Bounty list -->
         <div class="browse-main" bind:this={browseMainEl}>
+          <div class="list-search">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+            <input class="list-search-input" type="text" placeholder="Search bounties..." bind:value={search} />
+          </div>
           {#if loading}
             <div class="skeleton-grid">
               {#each Array(6) as _}
@@ -622,10 +698,35 @@
     {/key}
   </main>
 
-  <Footer onnavigate={(v) => { navigateTo(v); }} />
+  {#if view === "list"}
+    <Footer onnavigate={(v) => { navigateTo(v); }} />
+  {/if}
 
   <DevPanel backend={activeBackend} onrefresh={() => loadBounties()} />
   <ChatWidget principal={currentPrincipal} nickname={currentNickname} />
+
+  <!-- Mobile bottom tab bar (hidden on desktop via CSS) -->
+  <nav class="mobile-tabs">
+    <button class="mtab" class:active={view === "list"} onclick={() => goBack()}>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+      <span>Home</span>
+    </button>
+    {#if loggedIn && !needsProfileSetup}
+      <button class="mtab" class:active={view === "create"} onclick={() => navigateTo("create")}>
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><path d="M12 8v8M8 12h8"/></svg>
+        <span>Create</span>
+      </button>
+      <button class="mtab" class:active={view === "dashboard"} onclick={() => navigateTo("dashboard")}>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+        <span>My Space</span>
+      </button>
+    {:else}
+      <button class="mtab" onclick={() => navigateTo("auth")}>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h4a2 2 0 012 2v14a2 2 0 01-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg>
+        <span>Sign in</span>
+      </button>
+    {/if}
+  </nav>
 
   {#if showTopUp}
     <div class="topup-overlay" onclick={() => showTopUp = false}>
@@ -715,7 +816,7 @@
   </div>
 {/if}
 
-{#if showPwdSetup && loggedIn}
+{#if showPwdSetup && loggedIn && view !== "auth"}
   <div class="pwd-overlay">
     <div class="pwd-modal">
       <h2>Set Session Password</h2>
@@ -775,6 +876,7 @@
     min-height: 100vh;
     display: flex;
     flex-direction: column;
+    overflow-x: hidden;
   }
 
   /* ── Topbar ── */
@@ -782,56 +884,106 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 0 2rem;
-    height: 58px;
-    border-bottom: 1px solid rgba(232,185,49,0.08);
-    background: rgba(12, 12, 14, 0.92);
-    backdrop-filter: blur(24px);
-    -webkit-backdrop-filter: blur(24px);
+    padding: 0 1.5rem;
+    height: 56px;
+    border-bottom: 1px solid rgba(232,185,49,0.06);
+    background: rgba(12, 12, 14, 0.95);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
     position: sticky;
     top: 0;
     z-index: 100;
+    flex-shrink: 0;
   }
 
-  .topbar-left { display: flex; align-items: center; gap: 24px; }
+  .topbar-left { display: flex; align-items: center; gap: 16px; }
   .topbar-right { display: flex; align-items: center; gap: 8px; }
+  .mobile-tabs { display: none; } /* hidden on desktop */
 
   .icp-ticker {
     display: flex;
     align-items: center;
-    gap: 6px;
-    background: rgba(232,185,49,0.04);
-    border: 1px solid rgba(232,185,49,0.1);
-    border-radius: 999px;
-    padding: 5px 12px;
-    margin-right: 6px;
+    gap: 5px;
     font-size: 13px;
     font-weight: 600;
+    color: var(--text-muted);
   }
-  .ticker-label { color: var(--accent); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; font-weight: 700; }
-  .ticker-price { color: #fff; }
-  .ticker-change { font-size: 12px; font-weight: 700; }
+  .ticker-price { color: var(--text-dim); }
+  .ticker-change { font-size: 11px; font-weight: 700; }
   .ticker-change.up { color: var(--green); }
   .ticker-change.down { color: var(--red); }
 
   .logo {
     background: none;
     color: #fff;
-    font-size: 1.1rem;
+    font-size: 1rem;
     font-weight: 700;
     letter-spacing: -0.02em;
     display: flex;
     align-items: center;
-    gap: 10px;
-    transition: all 0.2s;
+    gap: 9px;
+    transition: opacity 0.15s;
   }
-  .logo:hover { opacity: 0.85; }
+  .logo:hover { opacity: 0.8; }
 
   .logo-icon {
-    width: 40px;
-    height: 40px;
-    border-radius: 6px;
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
     object-fit: contain;
+  }
+
+  /* ── Topbar pills ── */
+  .tb-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 14px;
+    border-radius: 10px;
+    font-size: 0.82rem;
+    font-weight: 500;
+    color: var(--text-dim);
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(255,255,255,0.08);
+    transition: all 0.15s;
+    white-space: nowrap;
+  }
+  .tb-pill:hover {
+    color: var(--text);
+    background: rgba(255,255,255,0.07);
+    border-color: rgba(255,255,255,0.12);
+  }
+  .tb-pill.accent {
+    background: rgba(232,185,49,0.06);
+    border-color: rgba(232,185,49,0.15);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .tb-pill.accent:hover {
+    background: rgba(232,185,49,0.1);
+    border-color: rgba(232,185,49,0.25);
+  }
+  .tb-pill svg { opacity: 0.7; }
+  .tb-pill:hover svg { opacity: 1; }
+
+  .tb-cta {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 18px;
+    border-radius: 10px;
+    font-size: 0.82rem;
+    font-weight: 700;
+    background: var(--accent);
+    color: #0c0c0e;
+    border: none;
+    transition: all 0.15s;
+    white-space: nowrap;
+    box-shadow: 0 0 12px rgba(232,185,49,0.12);
+  }
+  .tb-cta:hover {
+    box-shadow: 0 0 20px rgba(232,185,49,0.25);
+    transform: translateY(-1px);
   }
 
   /* ── Content ── */
@@ -845,15 +997,13 @@
     flex-direction: column;
   }
 
-  .content :global(.wizard) { align-self: center; }
+  .content > :global(*) { width: 100%; }
+  .content:has(:global(.wizard)) { max-width: 100%; }
+  .content :global(.wizard) { max-width: 860px; width: 100%; margin: 0 auto; }
   .content:has(.admin) { max-width: 1160px; }
-  .content:has(.dash-full) { max-width: 100%; padding: 0; }
+  .content:has(:global(.dash-full)) { max-width: 100%; padding: 0; }
 
-  .admin-btn {
-    border: 1px solid rgba(232,185,49,0.2) !important;
-    color: var(--accent) !important;
-    font-size: 0.82rem;
-  }
+  /* admin-btn removed — using tb-pill */
 
   /* ── List header ── */
   .list-header {
@@ -869,6 +1019,23 @@
     color: var(--accent);
     letter-spacing: -0.03em;
   }
+
+  .list-search {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: var(--bg-card);
+    border: 1px solid rgba(232,185,49,0.08);
+    border-radius: 999px;
+    padding: 8px 16px;
+    margin-bottom: 1rem;
+  }
+  .list-search svg { color: var(--text-muted); flex-shrink: 0; }
+  .list-search-input {
+    flex: 1; background: none; border: none; color: var(--text);
+    font-size: 0.88rem; font-family: inherit; outline: none;
+  }
+  .list-search-input::placeholder { color: var(--text-muted); }
 
   .list-count {
     font-size: 0.82rem;
@@ -1294,5 +1461,76 @@
     padding-top: 14px;
     border-top: 1px solid var(--border);
   }
+
+  /* Profile Setup Gate */
+  .setup-overlay {
+    position: fixed; inset: 0; z-index: 200;
+    background: rgba(0,0,0,0.75); backdrop-filter: blur(12px);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .setup-card {
+    background: var(--bg-card); border: 1px solid rgba(232,185,49,0.15);
+    border-radius: 16px; padding: 2.5rem 2rem; width: min(400px, 90vw);
+    text-align: center; box-shadow: 0 8px 40px rgba(0,0,0,0.5);
+  }
+  .setup-icon { margin-bottom: 1rem; }
+  .setup-card h2 { font-size: 1.3rem; margin-bottom: 0.4rem; }
+  .setup-sub { font-size: 0.85rem; color: var(--text-muted); margin-bottom: 1.2rem; }
+  .setup-error {
+    background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.2);
+    color: #ef4444; padding: 0.5rem; border-radius: 8px; font-size: 0.82rem; margin-bottom: 0.8rem;
+  }
+  .setup-field input {
+    width: 100%; padding: 0.7rem 1rem; background: var(--bg); border: 1px solid rgba(232,185,49,0.15);
+    border-radius: 10px; color: var(--text); font-size: 1rem; font-family: inherit; text-align: center;
+  }
+  .setup-field input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(232,185,49,0.1); }
+  .setup-field input::placeholder { color: var(--text-muted); }
+  .setup-btn {
+    width: 100%; margin-top: 1rem; padding: 0.7rem; border-radius: 10px;
+    background: var(--accent); color: #0c0c0e; font-weight: 700; font-size: 0.95rem;
+    border: none; cursor: pointer; font-family: inherit;
+  }
+  .setup-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .setup-btn:hover:not(:disabled) { background: var(--accent-light); }
+  .setup-logout {
+    display: block; margin: 0.8rem auto 0; background: none; border: none; color: var(--text-muted);
+    font-size: 0.78rem; cursor: pointer; font-family: inherit;
+  }
+  .setup-logout:hover { color: var(--text); }
+  .setup-steps {
+    display: flex; align-items: center; justify-content: center; gap: 0; margin-bottom: 1.5rem;
+  }
+  .setup-dot {
+    width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+    font-size: 0.75rem; font-weight: 700; border: 2px solid rgba(232,185,49,0.2); color: var(--text-muted);
+    background: transparent;
+  }
+  .setup-dot.active { border-color: var(--accent); color: var(--accent); background: rgba(232,185,49,0.1); }
+  .setup-dot.done { border-color: var(--green); color: var(--green); background: rgba(34,197,94,0.1); }
+  .setup-line { width: 40px; height: 2px; background: rgba(232,185,49,0.15); }
+  .setup-line.done { background: var(--green); }
+  .seed-box {
+    background: var(--bg); border: 1px solid rgba(232,185,49,0.12); border-radius: 10px;
+    padding: 1rem; margin: 0.75rem 0; min-height: 100px; display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+  }
+  .seed-words { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+  .seed-word {
+    background: rgba(232,185,49,0.06); border: 1px solid rgba(232,185,49,0.1);
+    padding: 4px 10px; border-radius: 6px; font-size: 0.85rem; font-family: monospace;
+  }
+  .seed-word small { color: var(--text-muted); margin-right: 4px; font-size: 0.65rem; }
+  .seed-copy {
+    margin-top: 0.6rem; background: none; border: none; color: var(--accent);
+    font-size: 0.78rem; cursor: pointer; font-family: inherit;
+  }
+  .seed-copy:hover { text-decoration: underline; }
+  .seed-reveal-btn {
+    display: flex; align-items: center; gap: 0.5rem; background: none; border: 1px solid rgba(232,185,49,0.15);
+    color: var(--text-dim); padding: 0.6rem 1.2rem; border-radius: 8px; cursor: pointer; font-family: inherit;
+    font-size: 0.85rem;
+  }
+  .seed-reveal-btn:hover { border-color: var(--accent); color: var(--text); }
 
 </style>

@@ -155,7 +155,7 @@
 
 <style>
   .crop-overlay {
-    position: fixed; inset: 0; background: #111; z-index: 1000;
+    position: fixed; inset: 0; background: #111; z-index: 10001;
     display: flex; flex-direction: column; align-items: center; justify-content: center;
   }
   .crop-header {

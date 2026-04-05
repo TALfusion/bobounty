@@ -560,7 +560,7 @@
           <div class="submission-card" class:expanded={isExpanded}>
             <button class="submission-header" onclick={() => expandedSubmission = isExpanded ? null : subKey}>
               <div class="submission-header-left">
-                <span class="mono">{displayName(sub)}</span>
+                <span class="profile-link mono" role="button" tabindex="0" onclick={(e) => { e.stopPropagation(); onviewprofile?.(subKey); }} onkeydown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); onviewprofile?.(subKey); } }}>{displayName(sub)}</span>
                 <span class="status-badge" class:revealed={commitment.revealed} class:committed={!commitment.revealed}>
                   {commitment.revealed ? "Revealed" : "Committed"}
                 </span>
@@ -658,7 +658,7 @@
         {@const score = proposeScores[key] ?? 50}
         <div class="eval-card">
           <div class="eval-header">
-            <span class="mono">{displayName(sub)}</span>
+            <button class="profile-link mono" onclick={() => onviewprofile?.(principalToString(sub))}>{displayName(sub)}</button>
             <span class="eval-score" style="color: {score >= 70 ? 'var(--green)' : score >= 40 ? 'var(--accent)' : 'var(--red)'}">{score}</span>
           </div>
           <div class="eval-row">
@@ -702,7 +702,7 @@
       <div class="table">
         {#each b.proposed_eval[0].scores as [principal, score]}
           <div class="table-row">
-            <span class="mono">{displayName(principal)}</span>
+            <button class="profile-link mono" onclick={() => onviewprofile?.(principalToString(principal))}>{displayName(principal)}</button>
             <span class="score">{score}/100</span>
           </div>
         {/each}
@@ -721,7 +721,7 @@
       <div class="table">
         {#each b.invited_evaluators as principal}
           <div class="table-row">
-            <span class="mono">{displayName(principal)}</span>
+            <button class="profile-link mono" onclick={() => onviewprofile?.(principalToString(principal))}>{displayName(principal)}</button>
             <span class="status" class:revealed={b.evaluators.some(e => e.toText?.() === principal.toText?.() || e.toString() === principal.toString())}>
               {b.evaluators.some(e => e.toText?.() === principal.toText?.() || e.toString() === principal.toString()) ? "Accepted" : "Pending"}
             </span>
@@ -754,7 +754,7 @@
               {@const conf = evalConfidence[key] ?? 15}
               <div class="eval-card">
                 <div class="eval-card-header">
-                  <span class="mono">{displayName(principal)}</span>
+                  <button class="profile-link mono" onclick={() => onviewprofile?.(principalToString(principal))}>{displayName(principal)}</button>
                   <span class="eval-score-display" style="color: {scoreColor(score)}">{score}<small>/100</small></span>
                 </div>
 
@@ -808,14 +808,14 @@
       <h3>Final Scores (BTS)</h3>
       {#if b.challenger?.length > 0}
         <div class="challenge-result">
-          <span class="challenge-info">Challenged by <span class="mono">{displayName(b.challenger[0])}</span></span>
+          <span class="challenge-info">Challenged by <button class="profile-link mono" onclick={() => onviewprofile?.(principalToString(b.challenger[0]))}>{displayName(b.challenger[0])}</button></span>
         </div>
       {/if}
       <div class="scores-grid">
         {#each [...b.final_scores].sort((a, c) => c[1] - a[1]) as [sub, score]}
           {@const paid = b.payouts.find(([p]) => principalToString(p) === principalToString(sub))}
           <div class="score-card">
-            <span class="mono">{displayName(sub)}</span>
+            <button class="profile-link mono" onclick={() => onviewprofile?.(principalToString(sub))}>{displayName(sub)}</button>
             <span class="final-score" style="color: {scoreColor(score)}">{score.toFixed(1)}<small>/100</small></span>
             {#if paid}
               <span class="score-payout">{formatTokenAmount(paid[1], tokenKey)} {TOKENS[tokenKey].symbol}</span>
@@ -835,7 +835,7 @@
       <div class="table">
         {#each b.payouts as [principal, amount]}
           <div class="table-row">
-            <span class="mono">{displayName(principal)}</span>
+            <button class="profile-link mono" onclick={() => onviewprofile?.(principalToString(principal))}>{displayName(principal)}</button>
             <span class="payout">{formatTokenAmount(amount, tokenKey)} {TOKENS[tokenKey].symbol} {#if prices[tokenKey] != null}<span class="detail-usd-sm">{tokenAmountToUsd(amount, tokenKey, prices)}</span>{/if}</span>
           </div>
         {/each}
@@ -1082,6 +1082,13 @@
   }
   .creator-link:hover { opacity: 0.8; text-decoration: underline; }
   .creator-link svg { opacity: 0.6; }
+
+  .profile-link {
+    background: none; border: none; cursor: pointer;
+    color: var(--text); padding: 0; font-family: inherit; font-size: inherit;
+    transition: color 0.15s;
+  }
+  .profile-link:hover { color: var(--accent); text-decoration: underline; }
 
   .register-btn {
     background: linear-gradient(135deg, var(--accent), #d4a017) !important;

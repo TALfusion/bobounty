@@ -31,7 +31,8 @@
     try {
       const saved = localStorage.getItem('bobounty_chat_messages');
       if (saved) {
-        chatMessages = JSON.parse(saved);
+        const parsed = JSON.parse(saved);
+        chatMessages = Array.isArray(parsed) ? parsed : [];
         chatStarted = chatMessages.length > 0;
         const adminMsgs = chatMessages.filter(m => m.role === 'admin');
         if (adminMsgs.length > 0) {
