@@ -1,5 +1,41 @@
 import { toastSuccess } from './toast.svelte.js';
 
+const RELAY_URL = 'https://bobounty-relay.talfusion.workers.dev';
+
+/**
+ * Send a notification to user's Telegram (if subscribed).
+ * Fire-and-forget — errors are silently ignored.
+ */
+export async function sendTelegramNotification(principal, message, bountyId = null) {
+  if (!principal) return;
+  try {
+    await fetch(`${RELAY_URL}/notify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ principal, message, bounty_id: bountyId }),
+    });
+  } catch { /* silent */ }
+}
+
+/**
+ * Check if a principal is subscribed to Telegram notifications.
+ */
+export async function isTelegramSubscribed(principal) {
+  if (!principal) return false;
+  try {
+    const res = await fetch(`${RELAY_URL}/subscription?principal=${principal}`);
+    const data = await res.json();
+    return data.subscribed;
+  } catch { return false; }
+}
+
+/**
+ * Get the Telegram bot deep link for subscribing.
+ */
+export function getTelegramSubscribeLink(principal, botUsername = 'BoBountyBot') {
+  return `https://t.me/${botUsername}?start=${principal}`;
+}
+
 let audioCtx = null;
 
 function getAudioCtx() {
@@ -9,7 +45,7 @@ function getAudioCtx() {
   return audioCtx;
 }
 
-function playChime() {
+export function playChime() {
   const ctx = getAudioCtx();
   if (!ctx) return;
 

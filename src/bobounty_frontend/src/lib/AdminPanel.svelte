@@ -11,9 +11,36 @@
   let evaluators = $state([]);
   let bounties = $state([]);
   let suggestions = $state([]);
+  let platformFees = $state([]);
   let loading = $state(true);
   let error = $state(null);
-  let activeTab = $state("overview"); // "overview" | "bounties" | "evaluators" | "suggestions"
+  let activeTab = $state("overview"); // "overview" | "bounties" | "evaluators" | "suggestions" | "analytics" | "fees"
+
+  // Fee calculator
+  let calcVolume = $state(5000);
+  let calcBounties = $state(100);
+  let calcChallengeRate = $state(10);
+  let feePct = 8;
+  let evalPct = 5;
+  let calcMonthlyFee = $derived(calcVolume * feePct / 100);
+  let calcYearlyFee = $derived(calcMonthlyFee * 12);
+  let calcMonthlyEval = $derived(calcVolume * (calcChallengeRate / 100) * evalPct / 100);
+  let calcMonthlyNet = $derived(calcMonthlyFee - calcMonthlyEval);
+  let calcYearlyNet = $derived(calcMonthlyNet * 12);
+
+  let withdrawing = $state(false);
+  async function withdrawFees(token) {
+    withdrawing = true;
+    try {
+      await backend.withdraw_platform_fees(token);
+      await loadFees();
+    } catch (e) { console.error(e); }
+    withdrawing = false;
+  }
+
+  async function loadFees() {
+    try { platformFees = await backend.get_platform_fees(); } catch {}
+  }
   let bountySearch = $state("");
   let evaluatorSearch = $state("");
   let expandedBounty = $state(null);
@@ -22,16 +49,18 @@
     loading = true;
     error = null;
     try {
-      const [s, e, b, sg] = await Promise.all([
+      const [s, e, b, sg, fees] = await Promise.all([
         backend.get_admin_stats(),
         backend.list_evaluators(),
         backend.list_bounty_summaries(),
         backend.list_suggestions(),
+        backend.get_platform_fees().catch(() => []),
       ]);
       stats = s;
       evaluators = e;
       bounties = b;
       suggestions = sg;
+      platformFees = fees;
     } catch (err) {
       console.error("Admin data load failed:", err);
       error = err.message || "Failed to load admin data";
@@ -63,7 +92,7 @@
 
   function formatDate(ns) {
     if (!ns || ns === 0n) return "—";
-    return new Date(Number(ns) / 1e6).toLocaleDateString("ru-RU", {
+    return new Date(Number(ns) / 1e6).toLocaleDateString(undefined, {
       day: "2-digit", month: "2-digit", year: "numeric",
       hour: "2-digit", minute: "2-digit",
     });
@@ -206,6 +235,97 @@
   let sortedEvaluators = $derived(
     [...filteredEvaluators].sort((a, b) => avgReputation(b.reputation_by_category) - avgReputation(a.reputation_by_category))
   );
+
+  // ── Analytics ──
+  let analytics = $derived.by(() => {
+    if (!bounties.length) return null;
+    const now = Date.now();
+    const DAY_MS = 86_400_000;
+
+    // Time buckets
+    const last24h = bounties.filter(b => (now - Number(b.created_at) / 1e6) < DAY_MS);
+    const last7d = bounties.filter(b => (now - Number(b.created_at) / 1e6) < 7 * DAY_MS);
+    const last30d = bounties.filter(b => (now - Number(b.created_at) / 1e6) < 30 * DAY_MS);
+
+    // Settled vs active
+    const settled = bounties.filter(b => getPhaseLabel(b.phase) === "Settled");
+    const cancelled = bounties.filter(b => getPhaseLabel(b.phase) === "Cancelled");
+    const active = bounties.filter(b => !["Settled", "Cancelled"].includes(getPhaseLabel(b.phase)));
+
+    // Average bounty size
+    const avgSize = bounties.reduce((s, b) => s + Number(b.amount), 0) / bounties.length / 1e8;
+
+    // Settlement rate
+    const completionRate = bounties.length > 0 ? (settled.length / bounties.length * 100) : 0;
+    const cancelRate = bounties.length > 0 ? (cancelled.length / bounties.length * 100) : 0;
+
+    // Challenge rate
+    const challenged = bounties.filter(b => b.challenger?.length > 0);
+    const challengeRate = settled.length > 0 ? (challenged.length / bounties.length * 100) : 0;
+
+    // Avg submissions per bounty
+    const totalSubs = bounties.reduce((s, b) => s + Number(b.submission_count || 0), 0);
+    const avgSubs = bounties.length > 0 ? totalSubs / bounties.length : 0;
+
+    // Top creators
+    const creatorMap = {};
+    for (const b of bounties) {
+      const key = b.creator_nickname || shortPrincipal(b.creator);
+      if (!creatorMap[key]) creatorMap[key] = { count: 0, volume: 0, principal: b.creator };
+      creatorMap[key].count++;
+      creatorMap[key].volume += Number(b.amount) / 1e8;
+    }
+    const topCreators = Object.entries(creatorMap)
+      .sort((a, b) => b[1].volume - a[1].volume)
+      .slice(0, 10)
+      .map(([name, data]) => ({ name, ...data }));
+
+    // Top categories
+    const catMap = {};
+    for (const b of bounties) {
+      if (!catMap[b.category]) catMap[b.category] = { count: 0, volume: 0 };
+      catMap[b.category].count++;
+      catMap[b.category].volume += Number(b.amount) / 1e8;
+    }
+    const topCategories = Object.entries(catMap)
+      .sort((a, b) => b[1].volume - a[1].volume)
+      .map(([name, data]) => ({ name, ...data }));
+
+    // Activity heatmap (bounties created per day, last 30 days)
+    const heatmap = new Array(30).fill(0);
+    for (const b of last30d) {
+      const daysAgo = Math.floor((now - Number(b.created_at) / 1e6) / DAY_MS);
+      if (daysAgo >= 0 && daysAgo < 30) heatmap[29 - daysAgo]++;
+    }
+    const heatmapMax = Math.max(...heatmap, 1);
+
+    // Avg time to settle (settled bounties only)
+    let avgSettleTime = null;
+    const settledWithTime = settled.filter(b => Number(b.created_at) > 0);
+    if (settledWithTime.length > 0) {
+      const totalMs = settledWithTime.reduce((s, b) => {
+        // Approximate: deadline is close to settle time for most bounties
+        const created = Number(b.created_at) / 1e6;
+        const deadline = Number(b.deadline) / 1e6;
+        return s + (deadline > created ? deadline - created : DAY_MS);
+      }, 0);
+      avgSettleTime = totalMs / settledWithTime.length;
+    }
+
+    return {
+      last24h: last24h.length, last7d: last7d.length, last30d: last30d.length,
+      settled: settled.length, cancelled: cancelled.length, active: active.length,
+      avgSize, completionRate, cancelRate, challengeRate, avgSubs,
+      topCreators, topCategories, heatmap, heatmapMax, avgSettleTime,
+    };
+  });
+
+  function formatDuration(ms) {
+    if (!ms) return "—";
+    const hours = ms / 3_600_000;
+    if (hours < 24) return `${hours.toFixed(1)}h`;
+    return `${(hours / 24).toFixed(1)}d`;
+  }
 </script>
 
 <div class="admin">
@@ -370,6 +490,12 @@
       </button>
       <button class="tab" class:active={activeTab === "suggestions"} onclick={() => activeTab = "suggestions"}>
         Suggestions {#if suggestions.filter(s => s.status === "pending").length > 0}<span class="tab-badge">{suggestions.filter(s => s.status === "pending").length}</span>{/if}
+      </button>
+      <button class="tab" class:active={activeTab === "analytics"} onclick={() => activeTab = "analytics"}>
+        Analytics
+      </button>
+      <button class="tab" class:active={activeTab === "fees"} onclick={() => activeTab = "fees"}>
+        Fees {#if platformFees.some(([_, v]) => Number(v) > 0)}<span class="tab-badge">$</span>{/if}
       </button>
     </div>
 
@@ -554,10 +680,227 @@
         {/if}
       {/if}
     {/if}
+
+    {#if activeTab === "fees"}
+      <div class="fee-section">
+        <!-- Collected Fees -->
+        <div class="fee-collected">
+          <h3>Collected Platform Fees</h3>
+          <div class="fee-tokens">
+            {#each platformFees as [token, amount]}
+              <div class="fee-token-card">
+                <span class="fee-token-name">{token}</span>
+                <span class="fee-token-amount">{(Number(amount) / 1e8).toFixed(4)}</span>
+                {#if price && token === "ICP"}
+                  <span class="fee-token-usd">${(Number(amount) / 1e8 * price).toFixed(2)}</span>
+                {/if}
+                <button class="fee-withdraw-btn" onclick={() => withdrawFees(token)} disabled={withdrawing || Number(amount) === 0}>
+                  {withdrawing ? '...' : 'Withdraw'}
+                </button>
+              </div>
+            {/each}
+            {#if platformFees.length === 0}
+              <p class="fee-empty">No fees collected yet</p>
+            {/if}
+          </div>
+        </div>
+
+        <!-- Calculator -->
+        <div class="fee-calc">
+          <div class="fee-calc-tag">Calculator</div>
+          <h3>How much will you <span class="green">earn</span>?</h3>
+          <p class="fee-calc-sub">Adjust the sliders to estimate monthly and yearly platform revenue.</p>
+
+          <div class="fee-calc-card">
+            <div class="fee-slider-row">
+              <label>Monthly bounty volume</label>
+              <div class="fee-slider-val">${calcVolume.toLocaleString()}</div>
+            </div>
+            <input type="range" min="100" max="10000000" step="100" bind:value={calcVolume} class="fee-range" />
+            <div class="fee-range-labels"><span>$100</span><span>$10M</span></div>
+
+            <div class="fee-slider-row">
+              <label>Bounties per month</label>
+              <div class="fee-slider-val">{calcBounties}</div>
+            </div>
+            <input type="range" min="1" max="10000" step="1" bind:value={calcBounties} class="fee-range" />
+            <div class="fee-range-labels"><span>1</span><span>10,000</span></div>
+
+            <div class="fee-slider-row">
+              <label>Challenge rate</label>
+              <div class="fee-slider-val">{calcChallengeRate}%</div>
+            </div>
+            <input type="range" min="0" max="50" step="1" bind:value={calcChallengeRate} class="fee-range" />
+            <div class="fee-range-labels"><span>0%</span><span>50%</span></div>
+          </div>
+
+          <div class="fee-results">
+            <div class="fee-result-card">
+              <div class="fee-result-header">Platform fee <span class="fee-pct">{feePct}% of payouts</span></div>
+              <div class="fee-result-nums">
+                <div class="fee-result-num"><span class="fee-big green">${calcMonthlyFee.toLocaleString(undefined, {maximumFractionDigits: 0})}</span><span class="fee-period">per month</span></div>
+                <div class="fee-result-num"><span class="fee-big green">${calcYearlyFee.toLocaleString(undefined, {maximumFractionDigits: 0})}</span><span class="fee-period">per year</span></div>
+              </div>
+            </div>
+            <div class="fee-result-card">
+              <div class="fee-result-header">Judge rewards <span class="fee-pct">{evalPct}% on challenges</span></div>
+              <div class="fee-result-nums">
+                <div class="fee-result-num"><span class="fee-big amber">-${calcMonthlyEval.toLocaleString(undefined, {maximumFractionDigits: 0})}</span><span class="fee-period">per month</span></div>
+                <div class="fee-result-num"><span class="fee-big amber">-${(calcMonthlyEval * 12).toLocaleString(undefined, {maximumFractionDigits: 0})}</span><span class="fee-period">per year</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="fee-net">
+            <span class="fee-net-icon">💡</span>
+            <span>{calcBounties} bounties × ${(calcVolume / calcBounties).toFixed(0)} avg × {feePct}% fee = <strong class="green">${calcMonthlyNet.toLocaleString(undefined, {maximumFractionDigits: 0})}/mo</strong></span>
+          </div>
+        </div>
+      </div>
+    {/if}
+
+    {#if activeTab === "analytics" && analytics}
+      <div class="analytics-section">
+        <!-- Activity -->
+        <div class="an-row">
+          <div class="an-card">
+            <h4>Activity</h4>
+            <div class="an-metrics">
+              <div class="an-metric"><span class="an-val">{analytics.last24h}</span><span class="an-label">Last 24h</span></div>
+              <div class="an-metric"><span class="an-val">{analytics.last7d}</span><span class="an-label">Last 7d</span></div>
+              <div class="an-metric"><span class="an-val">{analytics.last30d}</span><span class="an-label">Last 30d</span></div>
+            </div>
+          </div>
+          <div class="an-card">
+            <h4>Health</h4>
+            <div class="an-metrics">
+              <div class="an-metric"><span class="an-val green">{analytics.completionRate.toFixed(0)}%</span><span class="an-label">Completion</span></div>
+              <div class="an-metric"><span class="an-val red">{analytics.cancelRate.toFixed(0)}%</span><span class="an-label">Cancel rate</span></div>
+              <div class="an-metric"><span class="an-val">{analytics.challengeRate.toFixed(0)}%</span><span class="an-label">Challenge rate</span></div>
+            </div>
+          </div>
+          <div class="an-card">
+            <h4>Averages</h4>
+            <div class="an-metrics">
+              <div class="an-metric"><span class="an-val">{analytics.avgSize.toFixed(2)}</span><span class="an-label">ICP / bounty</span></div>
+              <div class="an-metric"><span class="an-val">{analytics.avgSubs.toFixed(1)}</span><span class="an-label">Subs / bounty</span></div>
+              <div class="an-metric"><span class="an-val">{formatDuration(analytics.avgSettleTime)}</span><span class="an-label">Avg settle</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Status breakdown -->
+        <div class="an-row">
+          <div class="an-card wide">
+            <h4>Status</h4>
+            <div class="an-bar-row">
+              {#if analytics.settled > 0}
+                <div class="an-bar-seg" style="flex: {analytics.settled}; background: var(--green);" title="{analytics.settled} settled"></div>
+              {/if}
+              {#if analytics.active > 0}
+                <div class="an-bar-seg" style="flex: {analytics.active}; background: var(--cyan);" title="{analytics.active} active"></div>
+              {/if}
+              {#if analytics.cancelled > 0}
+                <div class="an-bar-seg" style="flex: {analytics.cancelled}; background: var(--text-muted);" title="{analytics.cancelled} cancelled"></div>
+              {/if}
+            </div>
+            <div class="an-bar-legend">
+              <span><span class="dot" style="background:var(--green)"></span> Settled {analytics.settled}</span>
+              <span><span class="dot" style="background:var(--cyan)"></span> Active {analytics.active}</span>
+              <span><span class="dot" style="background:var(--text-muted)"></span> Cancelled {analytics.cancelled}</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 30-day heatmap -->
+        <div class="an-card wide">
+          <h4>30-day activity</h4>
+          <div class="heatmap">
+            {#each analytics.heatmap as val, i}
+              <div class="heatmap-cell" style="opacity: {0.15 + (val / analytics.heatmapMax) * 0.85}" title="{val} bounties, {30 - i}d ago"></div>
+            {/each}
+          </div>
+          <div class="heatmap-labels"><span>30d ago</span><span>today</span></div>
+        </div>
+
+        <!-- Top creators & categories -->
+        <div class="an-row">
+          <div class="an-card">
+            <h4>Top Creators</h4>
+            <div class="an-list">
+              {#each analytics.topCreators as c, i}
+                <div class="an-list-item">
+                  <span class="an-rank">{i + 1}</span>
+                  <button class="an-name" onclick={() => onviewprofile?.(c.principal)}>{c.name}</button>
+                  <span class="an-detail">{c.count} bounties, {c.volume.toFixed(2)} ICP</span>
+                </div>
+              {/each}
+              {#if analytics.topCreators.length === 0}
+                <span class="an-empty">No data</span>
+              {/if}
+            </div>
+          </div>
+          <div class="an-card">
+            <h4>Top Categories</h4>
+            <div class="an-list">
+              {#each analytics.topCategories as c, i}
+                <div class="an-list-item">
+                  <span class="an-rank">{i + 1}</span>
+                  <span class="an-name">{c.name}</span>
+                  <span class="an-detail">{c.count} bounties, {c.volume.toFixed(2)} ICP</span>
+                </div>
+              {/each}
+              {#if analytics.topCategories.length === 0}
+                <span class="an-empty">No data</span>
+              {/if}
+            </div>
+          </div>
+        </div>
+      </div>
+    {/if}
   {/if}
 </div>
 
 <style>
+  /* Fee calculator */
+  .fee-section { display: flex; flex-direction: column; gap: 24px; }
+  .fee-collected h3, .fee-calc h3 { font-size: 1.1rem; margin-bottom: 12px; }
+  .fee-tokens { display: flex; gap: 12px; flex-wrap: wrap; }
+  .fee-token-card { background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 16px 20px; display: flex; align-items: center; gap: 14px; min-width: 220px; }
+  .fee-token-name { font-weight: 600; font-size: 0.9rem; color: var(--accent); }
+  .fee-token-amount { font-size: 1.2rem; font-weight: 700; }
+  .fee-token-usd { font-size: 0.82rem; color: rgba(255,255,255,0.45); }
+  .fee-withdraw-btn { margin-left: auto; background: var(--accent); color: #000; border: none; padding: 6px 14px; border-radius: 6px; font-size: 0.78rem; font-weight: 600; cursor: pointer; }
+  .fee-withdraw-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .fee-empty { color: rgba(255,255,255,0.35); font-size: 0.85rem; }
+  .fee-calc { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); border-radius: 16px; padding: 32px; }
+  .fee-calc-tag { display: inline-block; background: rgba(76,175,80,0.15); color: var(--green); font-size: 0.72rem; font-weight: 700; padding: 4px 14px; border-radius: 20px; text-transform: uppercase; letter-spacing: 1.5px; margin-bottom: 12px; }
+  .fee-calc-sub { color: rgba(255,255,255,0.45); font-size: 0.85rem; margin-bottom: 24px; }
+  .fee-calc-card { background: rgba(0,0,0,0.25); border: 1px solid rgba(255,255,255,0.06); border-radius: 12px; padding: 24px; margin-bottom: 20px; }
+  .fee-slider-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .fee-slider-row label { font-size: 0.88rem; font-weight: 500; }
+  .fee-slider-val { background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); border-radius: 6px; padding: 4px 12px; font-size: 0.88rem; font-weight: 600; min-width: 80px; text-align: right; }
+  .fee-range { width: 100%; appearance: none; height: 6px; border-radius: 3px; background: rgba(255,255,255,0.08); outline: none; margin-bottom: 4px; }
+  .fee-range::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; border-radius: 50%; background: var(--green); cursor: pointer; border: 2px solid #000; }
+  .fee-range-labels { display: flex; justify-content: space-between; font-size: 0.7rem; color: rgba(255,255,255,0.3); margin-bottom: 18px; }
+  .fee-results { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
+  .fee-result-card { background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.06); border-radius: 12px; padding: 18px; }
+  .fee-result-header { font-size: 0.82rem; color: rgba(255,255,255,0.5); margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+  .fee-pct { background: rgba(255,255,255,0.06); padding: 2px 8px; border-radius: 4px; font-size: 0.7rem; }
+  .fee-result-nums { display: flex; gap: 24px; }
+  .fee-result-num { display: flex; flex-direction: column; }
+  .fee-big { font-size: 1.4rem; font-weight: 700; }
+  .fee-big.green { color: var(--green); }
+  .fee-big.amber { color: var(--orange); }
+  .fee-period { font-size: 0.72rem; color: rgba(255,255,255,0.35); text-transform: uppercase; }
+  .fee-net { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); border-radius: 10px; padding: 14px 18px; font-size: 0.85rem; color: rgba(255,255,255,0.7); display: flex; align-items: center; gap: 10px; }
+  .fee-net-icon { font-size: 1.2rem; }
+  .green { color: var(--green); }
+  @media (max-width: 600px) {
+    .fee-results { grid-template-columns: 1fr; }
+    .fee-calc { padding: 20px; }
+  }
+
   .admin {
     width: 100%;
     max-width: 1100px;
@@ -1157,4 +1500,40 @@
   }
   .sg-reject:hover:not(:disabled) { background: rgba(239,68,68,0.12); }
   .sg-reject:disabled { opacity: 0.4; }
+
+  /* ── Analytics ── */
+  .analytics-section { display: flex; flex-direction: column; gap: 1rem; }
+  .an-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; }
+  .an-card {
+    background: var(--bg-card); border: 1px solid rgba(232,185,49,0.08);
+    border-radius: 12px; padding: 1rem;
+  }
+  .an-card.wide { grid-column: 1 / -1; }
+  .an-card h4 { font-size: 0.78rem; color: var(--accent); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 0.75rem; opacity: 0.7; }
+  .an-metrics { display: flex; gap: 1.5rem; }
+  .an-metric { display: flex; flex-direction: column; }
+  .an-val { font-size: 1.4rem; font-weight: 700; color: var(--text); }
+  .an-val.green { color: var(--green); }
+  .an-val.red { color: var(--red); }
+  .an-label { font-size: 0.7rem; color: var(--text-muted); margin-top: 2px; }
+
+  .an-bar-row { display: flex; height: 10px; border-radius: 5px; overflow: hidden; gap: 2px; margin-bottom: 0.5rem; }
+  .an-bar-seg { border-radius: 5px; min-width: 4px; }
+  .an-bar-legend { display: flex; gap: 1rem; font-size: 0.72rem; color: var(--text-dim); }
+  .an-bar-legend .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+
+  .heatmap { display: flex; gap: 3px; }
+  .heatmap-cell { flex: 1; height: 28px; background: var(--accent); border-radius: 3px; min-width: 0; }
+  .heatmap-labels { display: flex; justify-content: space-between; font-size: 0.65rem; color: var(--text-muted); margin-top: 4px; }
+
+  .an-list { display: flex; flex-direction: column; gap: 0.3rem; }
+  .an-list-item { display: flex; align-items: center; gap: 0.5rem; padding: 0.3rem 0; }
+  .an-rank { font-size: 0.7rem; color: var(--text-muted); width: 18px; text-align: center; font-weight: 600; }
+  .an-name { font-size: 0.82rem; color: var(--text); flex: 1; background: none; border: none; text-align: left; cursor: pointer; padding: 0; font-family: inherit; }
+  .an-name:hover { color: var(--accent); }
+  button.an-name { cursor: pointer; }
+  span.an-name { cursor: default; }
+  span.an-name:hover { color: var(--text); }
+  .an-detail { font-size: 0.7rem; color: var(--text-muted); white-space: nowrap; }
+  .an-empty { font-size: 0.78rem; color: var(--text-muted); padding: 1rem; text-align: center; }
 </style>

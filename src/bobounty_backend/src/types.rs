@@ -44,6 +44,7 @@ impl TokenId {
     }
 }
 
+#[allow(dead_code)]
 pub struct TokenConfig {
     pub ledger_canister_id: Principal,
     pub symbol: &'static str,
@@ -86,6 +87,8 @@ pub const PROPOSER_BOND_PCT: u64 = 8;
 pub const CHALLENGER_BOND_PCT: u64 = 10;
 pub const EVALUATOR_BOND_PCT: u64 = 5;
 pub const MIN_BOND_E8S: u64 = 10_000; // 0.0001 ICP — minimum bond to prevent 0 from integer division
+pub const PLATFORM_FEE_PCT: u64 = 8; // 8% platform fee on payouts
+pub const EVALUATOR_REWARD_PCT: u64 = 5; // 5% of bounty pool split among evaluators
 pub const CHALLENGE_WINDOW_NS: u64 = 24 * 60 * 60 * 1_000_000_000; // 24 hours
 pub const EVALUATOR_ACCEPTANCE_NS: u64 = 4 * 60 * 60 * 1_000_000_000; // 4 hours
 pub const EVALUATOR_DEADLINE_NS: u64 = 2 * 60 * 60 * 1_000_000_000; // 2 hours
@@ -259,7 +262,11 @@ pub struct ProfileVisibility {
     pub show_won: bool,
     pub show_win_rate: bool,
     pub show_created: bool,
+    #[serde(default = "default_true")]
+    pub show_bounty_history: bool,
 }
+
+fn default_true() -> bool { true }
 
 impl Default for ProfileVisibility {
     fn default() -> Self {
@@ -270,6 +277,7 @@ impl Default for ProfileVisibility {
             show_won: true,
             show_win_rate: true,
             show_created: true,
+            show_bounty_history: true,
         }
     }
 }
@@ -369,6 +377,8 @@ pub struct UserProfile {
     pub links: Vec<SocialLink>,
     pub visibility: ProfileVisibility,
     pub created_at: u64,
+    #[serde(default)]
+    pub pinned_bounties: Vec<BountyId>,
     // Stats (computed on read)
     pub total_earned: Tokens,
     pub total_spent: Tokens,
@@ -376,6 +386,63 @@ pub struct UserProfile {
     pub bounties_submitted: u64,
     pub bounties_won: u64,
     pub evaluations_done: u64,
+}
+
+// ── Portfolio ──
+
+#[derive(CandidType, Deserialize, Clone, Debug)]
+pub struct PortfolioEntry {
+    pub bounty_id: BountyId,
+    pub role: String,           // "created" | "submitted" | "won" | "evaluated"
+    pub bounty_type: BountyType,
+    pub token: TokenId,
+    pub description: String,    // truncated to 120 chars
+    pub category: String,
+    pub amount: Tokens,
+    pub phase: BountyPhase,
+    pub created_at: u64,
+    pub payout: Tokens,
+    pub score: Option<f64>,
+}
+
+// ── Notifications ──
+
+#[derive(CandidType, Deserialize, Clone, Debug)]
+pub struct Notification {
+    pub id: u64,
+    pub kind: String,       // "submission_received", "submission_accepted", "challenge", etc.
+    pub bounty_id: Option<BountyId>,
+    pub message: String,
+    pub created_at: u64,    // nanosecond timestamp
+    pub read: bool,
+}
+
+// ── Bounty Comments ──
+
+#[derive(CandidType, Deserialize, Clone, Debug)]
+pub struct BountyComment {
+    pub id: u64,
+    pub bounty_id: BountyId,
+    pub author: Principal,
+    pub text: String,
+    pub created_at: u64,
+}
+
+// ── HTTP interface (for Worker polling) ──
+
+#[derive(CandidType, Deserialize, Clone, Debug)]
+pub struct HttpRequest {
+    pub method: String,
+    pub url: String,
+    pub headers: Vec<(String, String)>,
+    pub body: Vec<u8>,
+}
+
+#[derive(CandidType, Clone, Debug)]
+pub struct HttpResponse {
+    pub status_code: u16,
+    pub headers: Vec<(String, String)>,
+    pub body: Vec<u8>,
 }
 
 #[derive(CandidType, Deserialize, Clone, Debug)]

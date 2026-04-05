@@ -1,11 +1,13 @@
 <script>
   import CropModal from '$lib/CropModal.svelte';
   import { authMethod, getEncryptedMnemonic, verifySessionPassword, setSessionPassword, saveEncryptedMnemonic, logout } from '$lib/auth.js';
-  import { shortPrincipal, formatICP, principalToString, toPrincipal, fiatCurrency, FIAT_CURRENCIES } from '$lib/utils.js';
+  import { shortPrincipal, formatICP, principalToString, toPrincipal, fiatCurrency, FIAT_CURRENCIES, relativeTime, parseError } from '$lib/utils.js';
+  import { TOKENS, parseTokenId, formatTokenAmount } from '$lib/tokens.js';
   import { toastSuccess } from '$lib/toast.svelte.js';
+  import { isTelegramSubscribed, getTelegramSubscribeLink } from '$lib/notifications.js';
   import { onDestroy } from 'svelte';
 
-  let { backend, principal, isOwn, onback } = $props();
+  let { backend, principal, isOwn, onback, onbountyclick } = $props();
 
   let profile = $state(null);
   let reputation = $state([]);
@@ -24,8 +26,117 @@
   let editBio = $state("");
   let editLinks = $state([]);
   let editAvatarUrl = $state("");
-  let editVisibility = $state({ show_total_earned: true, show_total_spent: true, show_submitted: true, show_won: true, show_win_rate: true, show_created: true });
+  let editVisibility = $state({ show_total_earned: true, show_total_spent: true, show_submitted: true, show_won: true, show_win_rate: true, show_created: true, show_bounty_history: true });
+  let tgSubscribed = $state(false);
+  let tgChecking = $state(false);
+
+  async function checkTgSubscription() {
+    if (!isOwn || !principal) return;
+    tgChecking = true;
+    tgSubscribed = await isTelegramSubscribed(principalToString(principal));
+    tgChecking = false;
+  }
+
+  $effect(() => { if (isOwn && principal) checkTgSubscription(); });
   let saving = $state(false);
+
+  // Portfolio
+  let portfolio = $state([]);
+  let portfolioFilter = $state("all"); // "all" | "created" | "submitted" | "won" | "evaluated"
+  let portfolioLimit = $state(10);
+  let pinning = $state(false);
+
+  let filteredPortfolio = $derived(() => {
+    const items = portfolioFilter === "all" ? portfolio : portfolio.filter(e => e.role === portfolioFilter);
+    return items;
+  });
+  let visiblePortfolio = $derived(() => filteredPortfolio().slice(0, portfolioLimit));
+  let hasMorePortfolio = $derived(() => filteredPortfolio().length > portfolioLimit);
+
+  let pinnedEntries = $derived(() => {
+    if (!profile) return [];
+    const ids = (profile.pinned_bounties || []).map(Number);
+    return portfolio.filter(e => ids.includes(Number(e.bounty_id)));
+  });
+
+  // Activity timeline (derived from portfolio, newest first, max 20)
+  let timelineExpanded = $state(false);
+  let timeline = $derived(() => {
+    const limit = timelineExpanded ? 50 : 8;
+    return portfolio.slice(0, limit);
+  });
+
+  // Achievements
+  const ACHIEVEMENTS = [
+    { id: "first_bounty", name: "First Steps", desc: "Created your first bounty", icon: "🚀", check: (p) => Number(p.bounties_created) >= 1 },
+    { id: "first_win", name: "Victor", desc: "Won your first bounty", icon: "🏆", check: (p) => Number(p.bounties_won) >= 1 },
+    { id: "5_wins", name: "Streak Hunter", desc: "Won 5 bounties", icon: "🔥", check: (p) => Number(p.bounties_won) >= 5 },
+    { id: "10_submissions", name: "Prolific", desc: "Submitted to 10 bounties", icon: "⚡", check: (p) => Number(p.bounties_submitted) >= 10 },
+    { id: "50_win_rate", name: "Sharpshooter", desc: "50%+ win rate (min 5)", icon: "🎯", check: (p) => Number(p.bounties_submitted) >= 5 && Number(p.bounties_won) / Number(p.bounties_submitted) >= 0.5 },
+    { id: "creator_10", name: "Patron", desc: "Created 10 bounties", icon: "💎", check: (p) => Number(p.bounties_created) >= 10 },
+    { id: "evaluator_5", name: "Judge", desc: "Completed 5 evaluations", icon: "⚖️", check: (p) => Number(p.evaluations_done) >= 5 },
+    { id: "multi_cat", name: "Renaissance", desc: "Won in 3+ categories", icon: "🌟", check: (p, port) => new Set(port.filter(e => e.role === "won").map(e => e.category)).size >= 3 },
+    { id: "high_rep", name: "Trusted", desc: "2.0+ reputation", icon: "🛡️", check: (p, port, rep) => rep.some(([_, m]) => m >= 2.0) },
+    { id: "big_spender", name: "Big Spender", desc: "Spent 100+ ICP", icon: "💰", check: (p) => Number(p.total_spent) >= 10_000_000_000 },
+  ];
+
+  let earnedBadges = $derived(() => {
+    if (!profile) return [];
+    return ACHIEVEMENTS.filter(a => a.check(profile, portfolio, reputation));
+  });
+
+  async function loadPortfolio() {
+    try {
+      const pid = toPrincipal(principal);
+      if (pid) portfolio = await backend.get_user_portfolio(pid);
+    } catch (e) { console.error('Failed to load portfolio:', e); }
+  }
+
+  async function togglePin(bountyId) {
+    if (!isOwn || pinning) return;
+    pinning = true;
+    try {
+      const current = (profile.pinned_bounties || []).map(Number);
+      const id = Number(bountyId);
+      const updated = current.includes(id) ? current.filter(x => x !== id) : [...current, id].slice(0, 6);
+      await backend.update_pinned_bounties(updated.map(BigInt));
+      profile.pinned_bounties = updated.map(BigInt);
+      toastSuccess(current.includes(id) ? "Unpinned" : "Pinned to featured");
+    } catch (e) { console.error(e); }
+    pinning = false;
+  }
+
+  function isPinned(bountyId) {
+    return (profile?.pinned_bounties || []).map(Number).includes(Number(bountyId));
+  }
+
+  // Legacy aliases
+  let myCreatedBounties = $state([]);
+  let mySubmittedBounties = $state([]);
+  let bountyTab = $state("created");
+  let expandedBountySubmission = $state(null);
+
+  function getPhaseLabel(b) {
+    const p = b.phase;
+    if (p.Commit !== undefined) return "Open";
+    if (p.Reveal !== undefined) return "Reveal";
+    if (p.ChallengeWindow !== undefined) return "Challenge";
+    if (p.EvaluatorAcceptance !== undefined) return "Evaluating";
+    if (p.BtsEvaluation !== undefined) return "BTS";
+    if (p.Settled !== undefined) return "Settled";
+    return "Cancelled";
+  }
+
+  const phaseColorMap = { Open: "var(--cyan)", Reveal: "var(--orange)", Challenge: "var(--yellow)",
+    Evaluating: "var(--purple, #a855f7)", BTS: "var(--red)", Settled: "var(--green)", Cancelled: "var(--text-muted)" };
+
+  function getPhaseColor(b) {
+    return phaseColorMap[getPhaseLabel(b)] || "var(--text-muted)";
+  }
+
+  function getPhaseColorByEntry(entry) {
+    return phaseColorMap[getPhaseLabel(entry)] || "var(--text-muted)";
+  }
 
   // Security
   let seedPassword = $state("");
@@ -73,6 +184,7 @@
       }
     } catch (e) { console.error(e); }
     loading = false;
+    loadPortfolio();
   }
 
   async function save() {
@@ -81,7 +193,7 @@
       await backend.update_profile(editNickname, editAvatarUrl, editBio, editVisibility);
       showSettings = false;
       await load();
-    } catch (e) { error = e.message || "Failed to save"; }
+    } catch (e) { error = parseError(e); }
     saving = false;
   }
 
@@ -90,7 +202,7 @@
     try {
       await backend.update_profile(editNickname || "Anonymous", "", "", editVisibility);
       await load();
-    } catch (e) { error = e.message || "Failed"; }
+    } catch (e) { error = parseError(e); }
     saving = false;
   }
 
@@ -178,7 +290,7 @@
       await backend.update_links(editLinks.filter(l => l.url.trim()));
       await load();
       showSettings = false;
-    } catch (e) { error = e.message || "Failed to save links"; }
+    } catch (e) { error = parseError(e); }
     saving = false;
   }
 
@@ -205,7 +317,7 @@
       await backend.update_avatar([...new Uint8Array(buffer)]);
       if (avatarUrl) URL.revokeObjectURL(avatarUrl);
       avatarUrl = URL.createObjectURL(blob);
-    } catch (e) { error = 'Failed to upload avatar: ' + e.message; }
+    } catch (e) { error = 'Failed to upload avatar: ' + parseError(e); }
     savingAvatar = false;
   }
   function handleCropCancel() { if (cropSrc) URL.revokeObjectURL(cropSrc); cropSrc = ''; }
@@ -240,7 +352,7 @@
     : 0
   );
 
-  const roleLabels = { hunter: "Bounty Hunter", creator: "Bounty Creator", evaluator: "Evaluator" };
+  const roleLabels = { hunter: "Bounty Hunter", creator: "Bounty Creator", evaluator: "Judge" };
   const roleIcons = {
     hunter: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>',
     creator: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>',
@@ -393,8 +505,86 @@
         </div>
       </div>
 
-      <!-- Role Tabs -->
-      {#if roles.length > 0}
+      <!-- Achievements -->
+      {#if earnedBadges().length > 0 || isOwn}
+        <div class="badges-section">
+          <h3 class="section-title">Achievements</h3>
+          <div class="badges-row">
+            {#each ACHIEVEMENTS as badge}
+              {@const earned = earnedBadges().some(b => b.id === badge.id)}
+              {#if earned || isOwn}
+                <div class="badge-item" class:earned class:locked={!earned} title={badge.desc}>
+                  <span class="badge-icon">{earned ? badge.icon : "?"}</span>
+                  <span class="badge-name">{earned ? badge.name : "???"}</span>
+                </div>
+              {/if}
+            {/each}
+          </div>
+        </div>
+      {/if}
+
+      <!-- Featured / Pinned Work -->
+      {#if pinnedEntries().length > 0}
+        <div class="featured-section">
+          <h3 class="section-title">Featured Work</h3>
+          <div class="featured-grid">
+            {#each pinnedEntries() as entry}
+              {@const tk = parseTokenId(entry.token)}
+              <div class="featured-card" onclick={() => onbountyclick?.({ id: entry.bounty_id })}>
+                <div class="featured-top">
+                  <span class="p-role-tag {entry.role}">{entry.role}</span>
+                  <span class="p-phase" style="color: {getPhaseColorByEntry(entry)}">{getPhaseLabel(entry)}</span>
+                </div>
+                <p class="featured-desc">{entry.description}</p>
+                <div class="featured-bottom">
+                  <span class="p-category">{entry.category}</span>
+                  <span class="p-amount">{formatTokenAmount(entry.amount, tk)} {TOKENS[tk].symbol}</span>
+                  {#if Number(entry.payout) > 0}
+                    <span class="p-payout">+{formatTokenAmount(entry.payout, tk)}</span>
+                  {/if}
+                </div>
+                {#if isOwn}
+                  <button class="pin-btn pinned" onclick={(e) => { e.stopPropagation(); togglePin(entry.bounty_id); }} title="Unpin">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="var(--accent)" stroke="var(--accent)" stroke-width="2"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+                  </button>
+                {/if}
+              </div>
+            {/each}
+          </div>
+        </div>
+      {/if}
+
+      <!-- Activity Timeline -->
+      {#if portfolio.length > 0 && (isOwn || profile?.visibility?.show_bounty_history !== false)}
+        <div class="timeline-section">
+          <h3 class="section-title">Activity</h3>
+          <div class="timeline">
+            {#each timeline() as entry}
+              {@const tk = parseTokenId(entry.token)}
+              <div class="tl-item" onclick={() => onbountyclick?.({ id: entry.bounty_id })}>
+                <div class="tl-dot {entry.role}"></div>
+                <div class="tl-content">
+                  <span class="tl-action">
+                    {entry.role === "created" ? "Created" : entry.role === "won" ? "Won" : entry.role === "evaluated" ? "Evaluated" : "Submitted to"}
+                    bounty #{Number(entry.bounty_id)}
+                  </span>
+                  <span class="tl-desc">{entry.category} — {formatTokenAmount(entry.amount, tk)} {TOKENS[tk].symbol}</span>
+                  {#if Number(entry.payout) > 0}<span class="tl-payout">+{formatTokenAmount(entry.payout, tk)} {TOKENS[tk].symbol}</span>{/if}
+                  <span class="tl-time">{relativeTime(entry.created_at)}</span>
+                </div>
+              </div>
+            {/each}
+          </div>
+          {#if portfolio.length > 8}
+            <button class="show-more-btn" onclick={() => timelineExpanded = !timelineExpanded}>
+              {timelineExpanded ? "Show less" : `Show all (${portfolio.length})`}
+            </button>
+          {/if}
+        </div>
+      {/if}
+
+      <!-- Role Tabs (hide if only hunter) -->
+      {#if roles.length > 1}
         <div class="role-tabs">
           {#each roles as role}
             <button
@@ -408,6 +598,9 @@
             </button>
           {/each}
         </div>
+      {/if}
+
+      {#if roles.length > 0}
 
         <div class="role-content">
           {#if activeRole === "hunter"}
@@ -494,6 +687,52 @@
       {:else}
         <div class="empty-tab"><p>{isOwn ? "Start by creating or submitting to a bounty!" : "No activity yet."}</p></div>
       {/if}
+
+      <!-- Bounty History -->
+      {#if portfolio.length > 0 && (isOwn || profile?.visibility?.show_bounty_history !== false)}
+        <div class="history-section">
+          <h3 class="section-title">Bounty History</h3>
+          <div class="history-filters">
+            {#each [["all","All"],["created","Created"],["submitted","Submitted"],["won","Won"],["evaluated","Evaluated"]] as [val, label]}
+              <button class="filter-pill" class:active={portfolioFilter === val} onclick={() => { portfolioFilter = val; portfolioLimit = 10; }}>{label}</button>
+            {/each}
+          </div>
+          <div class="history-list">
+            {#each visiblePortfolio() as entry}
+              {@const tk = parseTokenId(entry.token)}
+              <div class="history-card" onclick={() => onbountyclick?.({ id: entry.bounty_id })}>
+                <div class="history-card-top">
+                  <span class="p-role-tag {entry.role}">{entry.role}</span>
+                  <span class="history-id">#{Number(entry.bounty_id)}</span>
+                  <span class="p-phase" style="color: {getPhaseColorByEntry(entry)}">{getPhaseLabel(entry)}</span>
+                </div>
+                <p class="history-desc">{entry.description}</p>
+                <div class="history-card-bottom">
+                  <span class="p-category">{entry.category}</span>
+                  <span class="p-amount">{formatTokenAmount(entry.amount, tk)} {TOKENS[tk].symbol}</span>
+                  {#if Number(entry.payout) > 0}
+                    <span class="p-payout">+{formatTokenAmount(entry.payout, tk)}</span>
+                  {/if}
+                  {#if entry.score?.[0] != null}
+                    <span class="p-score">Score: {entry.score[0].toFixed(1)}</span>
+                  {/if}
+                  <span class="history-time">{relativeTime(entry.created_at)}</span>
+                  {#if isOwn}
+                    <button class="pin-btn-sm" class:pinned={isPinned(entry.bounty_id)} onclick={(e) => { e.stopPropagation(); togglePin(entry.bounty_id); }} title={isPinned(entry.bounty_id) ? "Unpin" : "Pin to featured"}>
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill={isPinned(entry.bounty_id) ? "var(--accent)" : "none"} stroke="currentColor" stroke-width="2"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+                    </button>
+                  {/if}
+                </div>
+              </div>
+            {/each}
+          </div>
+          {#if hasMorePortfolio()}
+            <button class="show-more-btn" onclick={() => portfolioLimit += 10}>
+              Show more ({filteredPortfolio().length - portfolioLimit} remaining)
+            </button>
+          {/if}
+        </div>
+      {/if}
     </div>
   {/if}
 </div>
@@ -575,6 +814,10 @@
               <div class="privacy-info"><span class="privacy-label">Created</span><span class="privacy-desc">Number of bounties created</span></div>
               <div class="toggle-switch"><div class="toggle-thumb"></div></div>
             </button>
+            <button class="privacy-item" class:on={editVisibility.show_bounty_history} onclick={() => { editVisibility.show_bounty_history = !editVisibility.show_bounty_history; editVisibility = editVisibility; }}>
+              <div class="privacy-info"><span class="privacy-label">Bounty History</span><span class="privacy-desc">Your activity history and bounty list</span></div>
+              <div class="toggle-switch"><div class="toggle-thumb"></div></div>
+            </button>
           </div>
 
           <div class="modal-actions">
@@ -643,6 +886,24 @@
             </div>
           </div>
 
+          <div class="sec-block">
+            <h4>Telegram Notifications</h4>
+            <p class="sec-desc">Get notified about bounty events (submissions, challenges, payouts) directly in Telegram.</p>
+            {#if tgChecking}
+              <p class="sec-desc">Checking...</p>
+            {:else if tgSubscribed}
+              <div style="display:flex;align-items:center;gap:10px">
+                <span style="color:var(--green);font-size:0.85rem">Connected</span>
+                <a href={getTelegramSubscribeLink(principalToString(principal))} target="_blank" rel="noopener" class="link-btn" style="font-size:0.8rem">Manage in Telegram</a>
+              </div>
+            {:else}
+              <a href={getTelegramSubscribeLink(principalToString(principal))} target="_blank" rel="noopener" class="link-btn" onclick={() => setTimeout(checkTgSubscription, 5000)}>
+                Connect Telegram
+              </a>
+              <p class="sec-desc" style="margin-top:6px;font-size:0.72rem;opacity:0.5">Opens Telegram bot. Click Start to subscribe.</p>
+            {/if}
+          </div>
+
         <!-- Security tab: recovery, password, principal, auth, sign out -->
         {:else if settingsTab === "security"}
           {#if currentAuthMethod === "mnemonic"}
@@ -703,6 +964,35 @@
             </div>
 
             <div class="sec-divider"></div>
+          {:else}
+            <!-- Change Password for II/NFID users -->
+            {#if isPasswordSet()}
+              <div class="sec-block">
+                <h4>Change Password</h4>
+                <p class="sec-desc">Update the password used to unlock your session.</p>
+                {#if passwordError}<div class="error-msg">{passwordError}</div>{/if}
+                {#if passwordSuccess}
+                  <div class="success-msg">Password changed!</div>
+                {:else}
+                  <div class="field">
+                    <label for="cur-pwd">Current</label>
+                    <input id="cur-pwd" type="password" bind:value={currentPassword} />
+                  </div>
+                  <div class="field">
+                    <label for="new-pwd">New</label>
+                    <input id="new-pwd" type="password" bind:value={newPassword} placeholder="Min 6 characters" />
+                  </div>
+                  <div class="field">
+                    <label for="confirm-pwd">Confirm</label>
+                    <input id="confirm-pwd" type="password" bind:value={confirmPassword} onkeydown={(e) => e.key === 'Enter' && changePassword()} />
+                  </div>
+                  <button class="primary-btn full" onclick={changePassword} disabled={passwordLoading}>
+                    {passwordLoading ? "Changing..." : "Update Password"}
+                  </button>
+                {/if}
+              </div>
+              <div class="sec-divider"></div>
+            {/if}
           {/if}
 
           <div class="sec-block">
@@ -1040,4 +1330,152 @@
   }
   .cur-symbol { font-size: 18px; font-weight: 600; }
   .cur-code { font-size: 11px; color: var(--text-muted); font-weight: 500; }
+
+  /* ── My Bounties section ── */
+  .my-bounties-section { margin-top: 20px; }
+  .section-title {
+    font-size: 14px; font-weight: 600; color: var(--accent);
+    margin-bottom: 10px;
+  }
+  .bounty-mini-list { display: flex; flex-direction: column; gap: 8px; }
+  .bounty-mini-card {
+    background: var(--bg);
+    border: 1px solid rgba(232,185,49,0.08);
+    border-radius: 10px;
+    overflow: hidden;
+  }
+  .bounty-mini-header {
+    display: flex; justify-content: space-between; align-items: center;
+    width: 100%; padding: 12px 14px; border: none; background: none;
+    color: var(--text); cursor: pointer; text-align: left;
+    transition: background 0.15s;
+  }
+  .bounty-mini-header:hover { background: rgba(232,185,49,0.03); }
+  .bounty-mini-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: 1; min-width: 0; }
+  .bounty-mini-right { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex-shrink: 0; }
+  .bounty-mini-badge { font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 10px; text-transform: uppercase; letter-spacing: 0.4px; }
+  .bounty-mini-title { font-size: 13px; font-weight: 600; }
+  .bounty-mini-desc { font-size: 12px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 200px; }
+  .bounty-mini-amount { font-size: 14px; font-weight: 700; color: var(--accent); }
+  .bounty-mini-subs { font-size: 11px; color: var(--text-muted); }
+
+  .bounty-mini-submissions {
+    border-top: 1px solid rgba(232,185,49,0.06);
+    padding: 0 14px 8px;
+  }
+  .sub-mini-row {
+    display: flex; align-items: center; gap: 8px;
+    width: 100%; padding: 8px 0; border: none; background: none;
+    color: var(--text); cursor: pointer; font-size: 12px;
+    border-bottom: 1px solid rgba(232,185,49,0.04);
+  }
+  .sub-mini-row:last-of-type { border-bottom: none; }
+  .sub-mini-principal { flex: 1; }
+  .sub-mini-paid { color: var(--green); font-weight: 600; font-size: 11px; }
+  .sub-mini-pending { color: var(--accent); font-size: 11px; }
+  .sub-mini-chevron { transition: transform 0.2s; color: var(--text-muted); flex-shrink: 0; }
+  .sub-mini-chevron.open { transform: rotate(180deg); }
+  .sub-mini-detail {
+    padding: 8px 0 4px; margin-bottom: 4px;
+  }
+  .sub-mini-solution {
+    background: var(--bg-card); border: 1px solid var(--border);
+    border-radius: 8px; padding: 10px; font-size: 12px; line-height: 1.5;
+    color: var(--text); white-space: pre-wrap; word-break: break-word;
+    max-height: 200px; overflow-y: auto;
+  }
+  .sub-mini-time { font-size: 11px; color: var(--text-muted); display: block; margin-top: 4px; }
+
+  /* ── Achievements ── */
+  .badges-section { margin-bottom: 20px; }
+  .badges-row { display: flex; gap: 8px; overflow-x: auto; padding: 4px 0; }
+  .badge-item {
+    display: flex; flex-direction: column; align-items: center; gap: 4px;
+    min-width: 72px; padding: 10px 8px; border-radius: 12px;
+    background: var(--bg-input); border: 1px solid var(--border);
+    transition: all 0.15s;
+  }
+  .badge-item.earned { border-color: rgba(232,185,49,0.3); background: rgba(232,185,49,0.06); }
+  .badge-item.locked { opacity: 0.35; filter: grayscale(1); }
+  .badge-icon { font-size: 20px; }
+  .badge-name { font-size: 10px; font-weight: 600; color: var(--text-dim); text-align: center; white-space: nowrap; }
+  .badge-item.earned .badge-name { color: var(--accent); }
+
+  /* ── Featured Work ── */
+  .featured-section { margin-bottom: 20px; }
+  .featured-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+  .featured-card {
+    background: var(--bg-input); border: 1px solid rgba(232,185,49,0.2);
+    border-radius: 14px; padding: 16px; cursor: pointer; position: relative;
+    transition: all 0.15s;
+  }
+  .featured-card:hover { border-color: var(--accent); transform: translateY(-2px); box-shadow: 0 4px 12px rgba(232,185,49,0.08); }
+  .featured-top { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .featured-desc { font-size: 13px; color: var(--text-dim); line-height: 1.5; margin-bottom: 10px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .featured-bottom { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .pin-btn { position: absolute; top: 10px; right: 10px; background: none; padding: 4px; cursor: pointer; opacity: 0.6; transition: opacity 0.15s; }
+  .pin-btn:hover { opacity: 1; }
+
+  /* ── Shared portfolio tags ── */
+  .p-role-tag { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; padding: 2px 8px; border-radius: 6px; }
+  .p-role-tag.created { background: rgba(232,185,49,0.12); color: var(--accent); }
+  .p-role-tag.submitted { background: rgba(96,165,250,0.12); color: var(--cyan); }
+  .p-role-tag.won { background: rgba(52,199,89,0.12); color: var(--green); }
+  .p-role-tag.evaluated { background: rgba(168,85,247,0.12); color: var(--purple, #a855f7); }
+  .p-phase { font-size: 11px; font-weight: 500; }
+  .p-category { font-size: 11px; color: var(--text-muted); background: var(--bg-card); padding: 2px 8px; border-radius: 6px; }
+  .p-amount { font-size: 12px; font-weight: 600; color: var(--text); }
+  .p-payout { font-size: 12px; font-weight: 700; color: var(--green); }
+  .p-score { font-size: 11px; color: var(--cyan); }
+
+  /* ── Activity Timeline ── */
+  .timeline-section { margin-bottom: 20px; }
+  .timeline { position: relative; padding-left: 20px; }
+  .timeline::before { content: ""; position: absolute; left: 5px; top: 4px; bottom: 4px; width: 2px; background: var(--border); }
+  .tl-item { display: flex; gap: 12px; padding: 8px 0; cursor: pointer; position: relative; transition: opacity 0.15s; }
+  .tl-item:hover { opacity: 0.8; }
+  .tl-dot {
+    width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0;
+    position: absolute; left: -20px; top: 12px;
+    border: 2px solid var(--bg-card);
+  }
+  .tl-dot.created { background: var(--accent); }
+  .tl-dot.submitted { background: var(--cyan); }
+  .tl-dot.won { background: var(--green); }
+  .tl-dot.evaluated { background: var(--purple, #a855f7); }
+  .tl-content { display: flex; flex-direction: column; gap: 2px; }
+  .tl-action { font-size: 13px; font-weight: 600; color: var(--text); }
+  .tl-desc { font-size: 12px; color: var(--text-dim); }
+  .tl-payout { font-size: 12px; font-weight: 700; color: var(--green); }
+  .tl-time { font-size: 11px; color: var(--text-muted); }
+  .show-more-btn {
+    display: block; margin: 12px auto 0; background: none; color: var(--accent);
+    font-size: 13px; font-weight: 500; cursor: pointer; padding: 8px 16px;
+    border: 1px solid rgba(232,185,49,0.2); border-radius: 8px; transition: all 0.15s;
+  }
+  .show-more-btn:hover { background: rgba(232,185,49,0.06); }
+
+  /* ── Bounty History ── */
+  .history-section { margin-top: 24px; }
+  .history-filters { display: flex; gap: 6px; margin-bottom: 12px; overflow-x: auto; }
+  .filter-pill {
+    font-size: 12px; font-weight: 500; padding: 6px 14px; border-radius: 20px;
+    background: var(--bg-input); border: 1px solid var(--border); color: var(--text-muted);
+    cursor: pointer; white-space: nowrap; transition: all 0.15s;
+  }
+  .filter-pill.active { background: rgba(232,185,49,0.1); border-color: var(--accent); color: var(--accent); }
+  .filter-pill:hover:not(.active) { border-color: var(--text-dim); color: var(--text-dim); }
+  .history-list { display: flex; flex-direction: column; gap: 8px; }
+  .history-card {
+    background: var(--bg-input); border: 1px solid var(--border); border-radius: 12px;
+    padding: 14px 16px; cursor: pointer; transition: all 0.15s;
+  }
+  .history-card:hover { border-color: rgba(232,185,49,0.3); transform: translateY(-1px); }
+  .history-card-top { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .history-id { font-size: 12px; font-weight: 600; color: var(--text-dim); }
+  .history-desc { font-size: 13px; color: var(--text-dim); line-height: 1.4; margin-bottom: 8px; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+  .history-card-bottom { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .history-time { font-size: 11px; color: var(--text-muted); margin-left: auto; }
+  .pin-btn-sm { background: none; padding: 2px; cursor: pointer; opacity: 0.4; transition: opacity 0.15s; flex-shrink: 0; }
+  .pin-btn-sm:hover, .pin-btn-sm.pinned { opacity: 1; }
 </style>

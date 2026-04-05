@@ -189,6 +189,73 @@ export function icpToUsd(icpAmount, price) {
 /**
  * Relative time from nanosecond timestamp: "2h ago", "3d ago", etc.
  */
+/**
+ * Extract a human-readable message from ICP canister errors.
+ * Raw reject messages look like:
+ *   "Canister bkyz2-... trapped explicitly: Bounty not found"
+ *   "Call was rejected: ... message: 'Not in challenge window', ..."
+ *   "Fail to decode ... \"Deserialize error: ...\""
+ */
+export function parseError(e) {
+  const raw = (e?.message || String(e)).replace(/\s+/g, ' ').trim();
+
+  // Pattern: "trapped explicitly: <msg>"
+  const trap = raw.match(/trapped explicitly:\s*(.+?)(?:\s*$)/);
+  if (trap) return friendlyMessage(trap[1]);
+
+  // Pattern: "message: '<msg>'" (from HTTP agent)
+  const msg = raw.match(/message:\s*'([^']+)'/);
+  if (msg) return friendlyMessage(msg[1]);
+
+  // Pattern: "Reject text: <msg>"
+  const reject = raw.match(/Reject text:\s*(.+?)(?:\s*$)/);
+  if (reject) return friendlyMessage(reject[1]);
+
+  // Decode errors
+  if (/Deserialize|decode|IDL/i.test(raw)) return "Invalid request format. Please refresh and try again.";
+
+  // Network / timeout
+  if (/fetch|network|timeout|ECONNREFUSED/i.test(raw)) return "Network error — please check your connection and try again.";
+
+  // Fallback: truncate if too long
+  return raw.length > 200 ? raw.slice(0, 200) + '…' : raw;
+}
+
+const ERROR_MAP = {
+  'Bounty not found': 'This bounty no longer exists or was removed.',
+  'Not in challenge window': 'The challenge window has closed.',
+  'Not in evaluator acceptance phase': 'The evaluator acceptance period has ended.',
+  'Not in BTS evaluation phase': 'The BTS evaluation period has ended.',
+  'Phase changed': 'The bounty phase changed while processing your request. Please refresh.',
+  'No commitment found': 'No commitment found for your account on this bounty.',
+  'Invalid token': 'Unsupported token type.',
+  'Cannot cancel bounty in current phase': 'This bounty can no longer be cancelled in its current phase.',
+  'No fees to withdraw': 'There are no fees available to withdraw.',
+  'Nothing to withdraw (test mode balance: 0)': 'Your test balance is empty — nothing to withdraw.',
+};
+
+function friendlyMessage(msg) {
+  msg = msg.trim().replace(/\.+$/, '');
+  if (ERROR_MAP[msg]) return ERROR_MAP[msg];
+
+  // "Insufficient dev balance: have X, need Y"
+  const insuf = msg.match(/Insufficient.*balance.*have\s+([\d,]+),?\s*need\s+([\d,]+)/i);
+  if (insuf) return `Insufficient balance. You have ${insuf[1]} but need ${insuf[2]}.`;
+
+  // "Bond deposit/collection failed: ..."
+  const bond = msg.match(/Bond (?:deposit|collection) failed:\s*(.+)/);
+  if (bond) return `Bond transaction failed: ${bond[1]}`;
+
+  // "Deposit/Transfer/Withdraw failed: ..."
+  const tx = msg.match(/(Deposit|Transfer|Withdraw|ICRC-2 collection) failed:\s*(.+)/);
+  if (tx) return `${tx[1]} failed: ${tx[2]}`;
+
+  // "Challenge no longer valid ... bond refunded"
+  if (/challenge no longer valid/i.test(msg)) return 'Challenge is no longer valid (phase changed). Your bond was refunded.';
+
+  return msg;
+}
+
 export function relativeTime(ns) {
   const diff = Date.now() - Number(ns) / 1e6;
   if (diff < 0) return 'just now';

@@ -74,6 +74,7 @@ type ProfileVisibility = record {
     show_won : bool;
     show_win_rate : bool;
     show_created : bool;
+    show_bounty_history : bool;
 };
 
 type SocialLink = record {
@@ -90,12 +91,27 @@ type UserProfile = record {
     links : vec SocialLink;
     visibility : ProfileVisibility;
     created_at : nat64;
+    pinned_bounties : vec BountyId;
     total_earned : Tokens;
     total_spent : Tokens;
     bounties_created : nat64;
     bounties_submitted : nat64;
     bounties_won : nat64;
     evaluations_done : nat64;
+};
+
+type PortfolioEntry = record {
+    bounty_id : BountyId;
+    role : text;
+    bounty_type : BountyType;
+    token : TokenId;
+    description : text;
+    category : text;
+    amount : Tokens;
+    phase : BountyPhase;
+    created_at : nat64;
+    payout : Tokens;
+    score : opt float64;
 };
 
 type AdminStats = record {
@@ -136,6 +152,14 @@ type BountySummary = record {
     challenger : opt principal;
 };
 
+type BountyComment = record {
+    id : nat64;
+    bounty_id : BountyId;
+    author : principal;
+    text : text;
+    created_at : nat64;
+};
+
 type Suggestion = record {
     id : nat64;
     suggested_by : principal;
@@ -151,6 +175,15 @@ type FailedTransfer = record {
     amount : Tokens;
     token : TokenId;
     error : text;
+};
+
+type Notification = record {
+    id : nat64;
+    kind : text;
+    bounty_id : opt nat64;
+    message : text;
+    created_at : nat64;
+    read : bool;
 };
 
 type ListBountiesRequest = record {
@@ -176,7 +209,7 @@ service : {
     submit_evaluation : (BountyId, vec record { principal; nat8 }, vec record { principal; vec float64 }) -> ();
     settle_bts : (BountyId) -> ();
     accept_submission : (BountyId, principal) -> ();
-    reject_submission : (BountyId, principal) -> ();
+    reject_submission : (BountyId, principal, text) -> ();
     pay_submission : (BountyId, principal, Tokens) -> ();
     cancel_bounty : (BountyId) -> ();
     register_as_evaluator : (text) -> ();
@@ -187,6 +220,7 @@ service : {
     get_deposit_address : () -> (text) query;
     get_canister_principal : () -> (principal) query;
     withdraw : (text) -> (nat64);
+    withdraw_to : (text, Tokens) -> (nat64);
     get_deposit_balance : (text) -> (nat64);
     get_balance : (text) -> (nat64);
     get_bounty : (BountyId) -> (opt Bounty) query;
@@ -199,8 +233,13 @@ service : {
     update_links : (vec SocialLink) -> ();
     get_profile : (principal) -> (opt UserProfile) query;
     get_my_profile : () -> (opt UserProfile) query;
+    get_user_portfolio : (principal) -> (vec PortfolioEntry) query;
+    update_pinned_bounties : (vec BountyId) -> ();
     get_reputation_map : (principal) -> (vec record { text; float64 }) query;
     get_admin_stats : () -> (AdminStats) query;
+    get_platform_fees : () -> (vec record { text; nat64 }) query;
+    time_warp : (nat64) -> ();
+    get_time_offset : () -> (nat64) query;
     list_evaluators : () -> (vec EvaluatorInfo) query;
     list_bounty_summaries : () -> (vec BountySummary) query;
     list_bounty_summaries_v2 : (ListBountiesRequest) -> (PaginatedSummaries) query;
@@ -208,6 +247,13 @@ service : {
     list_suggestions : () -> (vec Suggestion) query;
     resolve_suggestion : (nat64, bool) -> ();
     retry_failed_transfers : (BountyId) -> ();
+    get_notifications : (nat64, nat64) -> (vec Notification) query;
+    get_unread_notification_count : () -> (nat64) query;
+    mark_notifications_read : (vec nat64) -> ();
+    mark_all_notifications_read : () -> ();
+    get_pending_telegram_notifications : (nat64) -> (vec record { text; Notification }) query;
+    post_comment : (BountyId, text) -> ();
+    get_comments : (BountyId) -> (vec BountyComment) query;
     set_test_mode : (bool) -> ();
     is_test_mode : () -> (bool) query;
     dev_faucet : (text, nat64) -> ();

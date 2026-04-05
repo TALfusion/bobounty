@@ -7,6 +7,7 @@
   import StepDeadline from './create-bounty/StepDeadline.svelte';
   import StepReview from './create-bounty/StepReview.svelte';
   import { calcProposerBond, calcTotalCost, calcMinEvaluators, BOUNTY_TYPES } from './create-bounty/bounty-utils.js';
+  import { parseError } from '$lib/utils.js';
   import { refreshBalance, balance } from '$lib/wallet.js';
 
   let { backend, oncreated } = $props();
@@ -96,13 +97,13 @@
         try {
           await backend.set_bounty_image(bountyId, [...bountyImageBytes]);
         } catch (e) {
-          console.error("Failed to upload bounty image:", e);
+          submitError = "Bounty created, but image upload failed: " + parseError(e);
         }
       }
       refreshBalance();
       oncreated();
     } catch (e) {
-      submitError = e.message || "Failed to create bounty";
+      submitError = parseError(e);
     }
     submitting = false;
     submitPhase = "";

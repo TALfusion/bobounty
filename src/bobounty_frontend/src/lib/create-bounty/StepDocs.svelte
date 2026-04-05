@@ -26,6 +26,10 @@
   let slashIdx = $state(0);
   let slashPos = $state({ top: 0, left: 0 });
 
+  // Link input modal (replaces prompt())
+  let showLinkInput = $state(false);
+  let linkInputUrl = $state("");
+
   // Bubble menu state
   let showBubble = $state(false);
   let bubblePos = $state({ top: 0, left: 0 });
@@ -219,9 +223,24 @@
     if (bIsLink) {
       editor?.chain().focus().unsetLink().run();
     } else {
-      const url = prompt('URL:');
-      if (url) editor?.chain().focus().setLink({ href: url }).run();
+      linkInputUrl = "";
+      showLinkInput = true;
     }
+  }
+
+  function applyLink() {
+    const url = linkInputUrl.trim();
+    if (url) {
+      editor?.chain().focus().setLink({ href: url }).run();
+    }
+    showLinkInput = false;
+    linkInputUrl = "";
+  }
+
+  function cancelLink() {
+    showLinkInput = false;
+    linkInputUrl = "";
+    editor?.commands.focus();
   }
 
   function applyTemplate(tmpl) {
@@ -298,12 +317,28 @@
       <!-- Floating bubble menu on selection -->
       {#if showBubble}
         <div class="bubble" style="top:{bubblePos.top}px; left:{bubblePos.left}px" bind:this={bubbleEl}>
-          <button class="bb" class:on={bIsBold} onmousedown={(e) => { e.preventDefault(); bubbleAction(() => editor.chain().focus().toggleBold().run()); }}>B</button>
-          <button class="bb it" class:on={bIsItalic} onmousedown={(e) => { e.preventDefault(); bubbleAction(() => editor.chain().focus().toggleItalic().run()); }}>I</button>
-          <button class="bb ul" class:on={bIsUnderline} onmousedown={(e) => { e.preventDefault(); bubbleAction(() => editor.chain().focus().toggleUnderline().run()); }}>U</button>
-          <button class="bb" class:on={bIsCode} onmousedown={(e) => { e.preventDefault(); bubbleAction(() => editor.chain().focus().toggleCode().run()); }}>&lt;&gt;</button>
+          <button class="bb" class:on={bIsBold} aria-label="Bold" onmousedown={(e) => { e.preventDefault(); bubbleAction(() => editor.chain().focus().toggleBold().run()); }}>B</button>
+          <button class="bb it" class:on={bIsItalic} aria-label="Italic" onmousedown={(e) => { e.preventDefault(); bubbleAction(() => editor.chain().focus().toggleItalic().run()); }}>I</button>
+          <button class="bb ul" class:on={bIsUnderline} aria-label="Underline" onmousedown={(e) => { e.preventDefault(); bubbleAction(() => editor.chain().focus().toggleUnderline().run()); }}>U</button>
+          <button class="bb" class:on={bIsCode} aria-label="Code" onmousedown={(e) => { e.preventDefault(); bubbleAction(() => editor.chain().focus().toggleCode().run()); }}>&lt;&gt;</button>
           <span class="bb-sep"></span>
-          <button class="bb" class:on={bIsLink} onmousedown={(e) => { e.preventDefault(); setLink(); }}>🔗</button>
+          <button class="bb" class:on={bIsLink} aria-label="Link" onmousedown={(e) => { e.preventDefault(); setLink(); }}>🔗</button>
+        </div>
+      {/if}
+
+      <!-- Link URL input (replaces browser prompt) -->
+      {#if showLinkInput}
+        <div class="link-input-bar">
+          <input
+            type="url"
+            bind:value={linkInputUrl}
+            placeholder="https://..."
+            onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); applyLink(); } if (e.key === 'Escape') cancelLink(); }}
+          />
+          <button class="link-apply" onclick={applyLink}>Apply</button>
+          <button class="link-cancel" onclick={cancelLink}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
         </div>
       {/if}
 
@@ -591,4 +626,23 @@
   .link-remove:hover { color: var(--red); background: rgba(239,68,68,0.1); }
 
   .no-links { text-align: center; color: var(--text-muted); font-size: 13px; padding: 40px 20px; }
+
+  .link-input-bar {
+    position: absolute; top: -44px; left: 50%; transform: translateX(-50%);
+    display: flex; gap: 4px; padding: 4px 6px; z-index: 20;
+    background: var(--bg-card, #1a1b26); border: 1px solid rgba(232,185,49,0.2);
+    border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,0.4);
+  }
+  .link-input-bar input {
+    width: 220px; padding: 4px 8px; font-size: 12px; border-radius: 4px;
+    background: var(--bg, #12131e); border: 1px solid rgba(232,185,49,0.1);
+    color: var(--text); font-family: inherit;
+  }
+  .link-input-bar input:focus { outline: none; border-color: var(--accent); }
+  .link-apply {
+    padding: 4px 10px; font-size: 11px; font-weight: 600; border-radius: 4px;
+    background: var(--accent); color: #000; border: none; cursor: pointer;
+  }
+  .link-cancel { background: none; border: none; color: var(--text-muted); cursor: pointer; padding: 2px; }
+  .link-cancel:hover { color: var(--text); }
 </style>

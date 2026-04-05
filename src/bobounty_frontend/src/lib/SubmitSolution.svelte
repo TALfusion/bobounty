@@ -1,5 +1,5 @@
 <script>
-  import { shortPrincipal, tokenPrices, tokenAmountToUsd } from '$lib/utils.js';
+  import { shortPrincipal, tokenPrices, tokenAmountToUsd, parseError } from '$lib/utils.js';
   import { TOKENS, parseTokenId, formatTokenAmount } from '$lib/tokens.js';
   import { onDestroy } from 'svelte';
 
@@ -67,7 +67,8 @@
   }
 
   function buildSolutionBytes() {
-    // Combine title + description + file info into a blob
+    // Combine title + description + all files into a blob
+    // Format: textBytes + [0,0,0,0] separator + fileCount(1 byte) + for each file: nameLen(2 bytes) + name + dataLen(4 bytes) + data
     const text = `# ${title}\n\n${description}`;
     const encoder = new TextEncoder();
 
@@ -75,14 +76,34 @@
       return encoder.encode(text);
     }
 
-    // Simple format: text + separator + file data
     const textBytes = encoder.encode(text);
-    const fileBytes = files.length > 0 ? files[0].bytes : new Uint8Array(0);
+    const separator = new Uint8Array([0, 0, 0, 0]);
 
-    const combined = new Uint8Array(textBytes.length + 4 + fileBytes.length);
-    combined.set(textBytes, 0);
-    combined.set([0, 0, 0, 0], textBytes.length); // separator
-    combined.set(fileBytes, textBytes.length + 4);
+    // Build file chunks
+    const fileChunks = [];
+    let totalFileSize = 0;
+    for (const file of files) {
+      const nameBytes = encoder.encode(file.name || "file");
+      const nameLen = new Uint8Array([(nameBytes.length >> 8) & 0xff, nameBytes.length & 0xff]);
+      const dataLen = new Uint8Array([
+        (file.bytes.length >> 24) & 0xff, (file.bytes.length >> 16) & 0xff,
+        (file.bytes.length >> 8) & 0xff, file.bytes.length & 0xff,
+      ]);
+      fileChunks.push({ nameLen, nameBytes, dataLen, data: file.bytes });
+      totalFileSize += 2 + nameBytes.length + 4 + file.bytes.length;
+    }
+
+    const combined = new Uint8Array(textBytes.length + 4 + 1 + totalFileSize);
+    let offset = 0;
+    combined.set(textBytes, offset); offset += textBytes.length;
+    combined.set(separator, offset); offset += 4;
+    combined[offset] = files.length; offset += 1;
+    for (const chunk of fileChunks) {
+      combined.set(chunk.nameLen, offset); offset += 2;
+      combined.set(chunk.nameBytes, offset); offset += chunk.nameBytes.length;
+      combined.set(chunk.dataLen, offset); offset += 4;
+      combined.set(chunk.data, offset); offset += chunk.data.length;
+    }
     return combined;
   }
 
@@ -125,7 +146,7 @@
         step = 4; // success
       }
     } catch (e) {
-      error = e.message || String(e);
+      error = parseError(e);
     }
     submitting = false;
   }

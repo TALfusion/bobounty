@@ -19,6 +19,7 @@
   import LegalPage from "$lib/LegalPage.svelte";
   import DevPanel from "$lib/DevPanel.svelte";
   import ChatWidget from "$lib/ChatWidget.svelte";
+  import Dashboard from "$lib/Dashboard.svelte";
 
   import { onMount } from 'svelte';
 
@@ -38,7 +39,7 @@
     if (!hash || hash === '') return { view: 'list' };
     const parts = hash.split('/');
     if (parts[0] === 'bounty' && parts[1]) return { view: 'detail', bountyId: Number(parts[1]) };
-    const validViews = ['create', 'auth', 'profile', 'admin', 'evaluator', 'eval-dashboard', 'privacy', 'terms', 'how-it-works'];
+    const validViews = ['create', 'auth', 'profile', 'admin', 'evaluator', 'eval-dashboard', 'privacy', 'terms', 'how-it-works', 'dashboard'];
     if (validViews.includes(parts[0])) return { view: parts[0] };
     return { view: 'list' };
   }
@@ -451,17 +452,15 @@
       {#if view === "list"}
         <button class="btn-ghost admin-btn" onclick={() => navigateTo("admin")}>Admin</button>
         {#if loggedIn}
-          {#if isEvaluator}
-            <button class="btn-eval" onclick={() => navigateTo("eval-dashboard")}>Evaluator</button>
-          {:else}
-            <button class="btn-eval" onclick={() => navigateTo("evaluator")}>Become Evaluator</button>
-          {/if}
-          <button class="btn-ghost" onclick={() => { viewProfilePrincipal = null; navigateTo("profile"); }}>Profile</button>
+          <button class="btn-ghost my-space-btn" onclick={() => navigateTo("dashboard")}>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            My Space
+          </button>
         {:else}
           <button class="btn-ghost" onclick={() => navigateTo("auth")}>Sign in</button>
         {/if}
         <button class="btn-primary" onclick={() => navigateTo(loggedIn ? "create" : "auth")}>+ New bounty</button>
-      {:else}
+      {:else if view !== "dashboard"}
         <button class="btn-ghost" onclick={() => goBack()}>Back to list</button>
       {/if}
     </div>
@@ -472,7 +471,9 @@
   <main class="content">
     {#key view}
     <div class="view-transition">
-    {#if view === "evaluator"}
+    {#if view === "dashboard"}
+      <Dashboard backend={activeBackend} principal={currentPrincipal} {isEvaluator} onback={() => goBack()} onnavigate={(v, id) => { if (v === 'detail' && id != null) { loadBountyById(Number(id)); } else { navigateTo(v); } }} />
+    {:else if view === "evaluator"}
       <EvaluatorLanding backend={activeBackend} principal={currentPrincipal} onback={() => { checkEvaluatorStatus(); goBack(); }} ongotodashboard={() => { checkEvaluatorStatus(); navigateTo("eval-dashboard"); }} />
     {:else if view === "eval-dashboard"}
       <EvaluatorDashboard backend={activeBackend} principal={currentPrincipal} onback={() => goBack()} onnavigate={(id) => { const b = bounties.find(x => Number(x.id) === Number(id)); if (b) { selectBounty(b); } else { loadBountyById(Number(id)); }}} />
@@ -846,6 +847,7 @@
 
   .content :global(.wizard) { align-self: center; }
   .content:has(.admin) { max-width: 1160px; }
+  .content:has(.dash-full) { max-width: 100%; padding: 0; }
 
   .admin-btn {
     border: 1px solid rgba(232,185,49,0.2) !important;

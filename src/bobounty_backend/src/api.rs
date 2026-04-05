@@ -7,6 +7,49 @@ use crate::types::*;
 use crate::types::TokenId;
 
 const MAX_FAILED_TRANSFERS_PER_BOUNTY: usize = 50;
+const MAX_NOTIFICATIONS_PER_USER: usize = 100;
+const MAX_BOUNTIES: usize = 100_000;
+const MAX_SOLUTION_BYTES: usize = 1_000_000; // 1MB
+
+fn emit_notif(notifications: &mut HashMap<Principal, Vec<Notification>>, next_id: &mut u64, to: &Principal, kind: &str, bounty_id: Option<BountyId>, message: String) {
+    if *to == Principal::anonymous() { return; }
+    let id = *next_id;
+    *next_id += 1;
+    let notif = Notification {
+        id,
+        kind: kind.to_string(),
+        bounty_id,
+        message,
+        created_at: ic_cdk::api::time(),
+        read: false,
+    };
+    let list = notifications.entry(*to).or_default();
+    list.insert(0, notif);
+    if list.len() > MAX_NOTIFICATIONS_PER_USER {
+        list.truncate(MAX_NOTIFICATIONS_PER_USER);
+    }
+}
+
+fn bounty_desc_short(b: &Bounty) -> String {
+    if b.description.len() > 40 {
+        format!("{}...", &b.description[..40])
+    } else {
+        b.description.clone()
+    }
+}
+
+/// Deduct platform fee (8%) from a list of transfers in-place.
+/// Returns total fee deducted. Caller must record in state.platform_fees.
+fn deduct_platform_fee(transfers: &mut Vec<(Principal, u64)>) -> u64 {
+    let mut total_fee: u64 = 0;
+    for (_, amount) in transfers.iter_mut() {
+        if *amount == 0 { continue; }
+        let fee = *amount * PLATFORM_FEE_PCT / 100;
+        *amount -= fee;
+        total_fee += fee;
+    }
+    total_fee
+}
 
 fn record_failed_transfers_with_amounts(
     bounty_id: BountyId,
@@ -118,6 +161,7 @@ async fn create_bounty(
 ) -> BountyId {
     let caller = require_authenticated_rate_limited();
     assert!(amount > 0, "Bounty amount must be > 0");
+    assert!(with_state(|s| s.bounties.len()) < MAX_BOUNTIES, "Maximum bounty limit reached");
     let token_id = TokenId::from_str(&token).unwrap_or_else(|| ic_cdk::trap("Invalid token"));
 
     let bt = match bounty_type.as_str() {
@@ -130,7 +174,7 @@ async fn create_bounty(
     match bt {
         BountyType::Continuous => {}
         _ => {
-            assert!(deadline > ic_cdk::api::time(), "Deadline must be in the future");
+            assert!(deadline > crate::state::now(), "Deadline must be in the future");
         }
     }
 
@@ -139,15 +183,23 @@ async fn create_bounty(
         _ => (amount * PROPOSER_BOND_PCT / 100).max(MIN_BOND_E8S),
     };
     let required = amount + proposer_bond;
-    crate::ledger::collect_deposit(&token_id, &caller, required)
-        .await
-        .unwrap_or_else(|e| ic_cdk::trap(&format!("Deposit collection failed: {}", e)));
+    // ICP uses subaccount deposit, other tokens use ICRC-2 approve/transfer_from
+    if token_id == TokenId::ICP {
+        crate::ledger::collect_deposit(&token_id, &caller, required)
+            .await
+            .unwrap_or_else(|e| ic_cdk::trap(&format!("Deposit collection failed: {}", e)));
+    } else {
+        crate::ledger::collect_via_icrc2(&token_id, &caller, required)
+            .await
+            .unwrap_or_else(|e| ic_cdk::trap(&format!("ICRC-2 collection failed: {}", e)));
+    }
 
     with_state_mut(|state| {
         let id = state.next_bounty_id;
         state.next_bounty_id += 1;
-        let bounty = Bounty::new(id, bt, token_id, caller, description, category, deadline, amount);
+        let bounty = Bounty::new(id, bt, token_id, caller, description.clone(), category, deadline, amount);
         state.bounties.insert(id, bounty);
+        emit_notif(&mut state.notifications, &mut state.next_notification_id, &caller, "bounty_created", Some(id), format!("Your bounty \"{}\" has been created", if description.len() > 40 { format!("{}...", &description[..40]) } else { description }));
         id
     })
 }
@@ -194,6 +246,7 @@ fn get_bounty_image(bounty_id: BountyId) -> Vec<u8> {
 
 #[ic_cdk::update]
 fn submit_solution(bounty_id: BountyId, solution: Vec<u8>) {
+    assert!(solution.len() <= MAX_SOLUTION_BYTES, "Solution too large (max 1MB)");
     let caller = require_authenticated_rate_limited();
 
     with_state_mut(|state| {
@@ -215,7 +268,7 @@ fn submit_solution(bounty_id: BountyId, solution: Vec<u8>) {
         }
 
         if bounty.deadline > 0 {
-            assert!(ic_cdk::api::time() < bounty.deadline, "Deadline passed");
+            assert!(crate::state::now_from_offset(state.time_offset_ns) < bounty.deadline, "Deadline passed");
         }
 
         // Store as a revealed commitment directly
@@ -232,8 +285,9 @@ fn submit_solution(bounty_id: BountyId, solution: Vec<u8>) {
             },
         );
 
-        // For FirstAccepted: trigger immediate evaluation by creator
-        // (creator will call propose_evaluation for this single submission)
+        let creator = bounty.creator;
+        let desc = bounty_desc_short(bounty);
+        emit_notif(&mut state.notifications, &mut state.next_notification_id, &creator, "submission_received", Some(bounty_id), format!("New submission on \"{}\"", desc));
     });
 }
 
@@ -244,7 +298,7 @@ fn submit_solution(bounty_id: BountyId, solution: Vec<u8>) {
 
 #[ic_cdk::update]
 fn accept_submission(bounty_id: BountyId, submitter: Principal) {
-    let caller = require_authenticated();
+    let caller = require_authenticated_rate_limited();
 
     with_state_mut(|state| {
         let bounty = state.bounties.get_mut(&bounty_id).unwrap_or_else(|| ic_cdk::trap("Bounty not found"));
@@ -275,7 +329,7 @@ fn accept_submission(bounty_id: BountyId, submitter: Principal) {
             distribution: dist_map,
         });
 
-        let now = ic_cdk::api::time();
+        let now = crate::state::now_from_offset(state.time_offset_ns);
         bounty.phase = BountyPhase::ChallengeWindow {
             deadline: now + CHALLENGE_WINDOW_NS,
         };
@@ -285,12 +339,20 @@ fn accept_submission(bounty_id: BountyId, submitter: Principal) {
             std::time::Duration::from_nanos(CHALLENGE_WINDOW_NS),
             async move { auto_finalize_no_challenge(bid); },
         );
+
+        let desc = bounty_desc_short(bounty);
+        emit_notif(&mut state.notifications, &mut state.next_notification_id, &submitter, "submission_accepted", Some(bounty_id), format!("Your submission on \"{}\" was accepted! Challenge window open (24h)", desc));
+        // Notify other submitters
+        let others: Vec<Principal> = bounty.commitments.keys().filter(|p| **p != submitter).cloned().collect();
+        for other in others {
+            emit_notif(&mut state.notifications, &mut state.next_notification_id, &other, "challenge_window_opened", Some(bounty_id), format!("Challenge window opened on \"{}\" — you can challenge the evaluation", desc));
+        }
     });
 }
 
 #[ic_cdk::update]
-fn reject_submission(bounty_id: BountyId, submitter: Principal) {
-    let caller = require_authenticated();
+fn reject_submission(bounty_id: BountyId, submitter: Principal, reason: String) {
+    let caller = require_authenticated_rate_limited();
 
     with_state_mut(|state| {
         let bounty = state.bounties.get_mut(&bounty_id).unwrap_or_else(|| ic_cdk::trap("Bounty not found"));
@@ -301,8 +363,14 @@ fn reject_submission(bounty_id: BountyId, submitter: Principal) {
         );
         assert!(bounty.phase == BountyPhase::Commit, "Bounty not in commit phase");
 
-        // Remove the submission — submitter can resubmit or challenge via propose_evaluation flow
+        let desc = bounty_desc_short(bounty);
         bounty.commitments.remove(&submitter);
+        let msg = if reason.trim().is_empty() {
+            format!("Your submission on \"{}\" was rejected", desc)
+        } else {
+            format!("Your submission on \"{}\" was rejected. Reason: {}", desc, reason.trim())
+        };
+        emit_notif(&mut state.notifications, &mut state.next_notification_id, &submitter, "submission_rejected", Some(bounty_id), msg);
     });
 }
 
@@ -313,7 +381,7 @@ fn reject_submission(bounty_id: BountyId, submitter: Principal) {
 
 #[ic_cdk::update]
 fn pay_submission(bounty_id: BountyId, submitter: Principal, amount: Tokens) {
-    let caller = require_authenticated();
+    let caller = require_authenticated_rate_limited();
 
     with_state_mut(|state| {
         let bounty = state.bounties.get_mut(&bounty_id).unwrap_or_else(|| ic_cdk::trap("Bounty not found"));
@@ -348,7 +416,7 @@ fn pay_submission(bounty_id: BountyId, submitter: Principal, amount: Tokens) {
             distribution: dist_map,
         });
 
-        let now = ic_cdk::api::time();
+        let now = crate::state::now_from_offset(state.time_offset_ns);
         bounty.phase = BountyPhase::ChallengeWindow {
             deadline: now + CHALLENGE_WINDOW_NS,
         };
@@ -358,6 +426,10 @@ fn pay_submission(bounty_id: BountyId, submitter: Principal, amount: Tokens) {
             std::time::Duration::from_nanos(CHALLENGE_WINDOW_NS),
             async move { auto_finalize_no_challenge(bid); },
         );
+
+        let desc = bounty_desc_short(bounty);
+        let token_sym = bounty.token.symbol();
+        emit_notif(&mut state.notifications, &mut state.next_notification_id, &submitter, "payment_proposed", Some(bounty_id), format!("Payment of {} {} proposed for your submission on \"{}\"", amount as f64 / 1e8_f64, token_sym, desc));
     });
 }
 
@@ -367,22 +439,27 @@ fn pay_submission(bounty_id: BountyId, submitter: Principal, amount: Tokens) {
 
 #[ic_cdk::update]
 async fn cancel_bounty(bounty_id: BountyId) {
-    let caller = require_authenticated();
+    let caller = require_authenticated_rate_limited();
 
     let (refund, creator, token) = with_state_mut(|state| {
-        let bounty = state.bounties.get_mut(&bounty_id).unwrap_or_else(|| ic_cdk::trap("Bounty not found"));
-        assert!(caller == bounty.creator, "Only creator can cancel");
-
-        match bounty.phase {
-            BountyPhase::Commit | BountyPhase::Reveal | BountyPhase::ProposedEvaluation => {}
-            BountyPhase::ChallengeWindow { .. } => {
-                assert!(bounty.challenger.is_none(), "Cannot cancel after challenge");
+        let (desc, submitters, refund, creator, token) = {
+            let bounty = state.bounties.get_mut(&bounty_id).unwrap_or_else(|| ic_cdk::trap("Bounty not found"));
+            assert!(caller == bounty.creator, "Only creator can cancel");
+            match bounty.phase {
+                BountyPhase::Commit | BountyPhase::Reveal | BountyPhase::ProposedEvaluation => {}
+                BountyPhase::ChallengeWindow { .. } => {
+                    assert!(bounty.challenger.is_none(), "Cannot cancel after challenge");
+                }
+                _ => ic_cdk::trap("Cannot cancel bounty in current phase"),
             }
-            _ => ic_cdk::trap("Cannot cancel bounty in current phase"),
+            bounty.phase = BountyPhase::Cancelled;
+            (bounty_desc_short(bounty), bounty.submitters(), bounty.amount + bounty.proposer_bond, bounty.creator, bounty.token.clone())
+        };
+        for sub in &submitters {
+            emit_notif(&mut state.notifications, &mut state.next_notification_id, sub, "bounty_cancelled", Some(bounty_id), format!("Bounty \"{}\" was cancelled by the creator", desc));
         }
-
-        bounty.phase = BountyPhase::Cancelled;
-        (bounty.amount + bounty.proposer_bond, bounty.creator, bounty.token.clone())
+        emit_notif(&mut state.notifications, &mut state.next_notification_id, &caller, "bounty_cancelled", Some(bounty_id), format!("You cancelled bounty \"{}\"", desc));
+        (refund, creator, token)
     });
 
     let _ = crate::ledger::send_tokens(&token, &creator, refund).await;
@@ -403,7 +480,7 @@ fn commit(bounty_id: BountyId, hash: Vec<u8>) {
             "Use submit_solution for FirstAccepted/Continuous bounties"
         );
         assert!(bounty.phase == BountyPhase::Commit, "Not in commit phase");
-        assert!(ic_cdk::api::time() < bounty.deadline, "Deadline passed");
+        assert!(crate::state::now_from_offset(state.time_offset_ns) < bounty.deadline, "Deadline passed");
         assert!(caller != bounty.creator, "Creator cannot submit solutions");
         assert!(!bounty.commitments.contains_key(&caller), "Already committed");
 
@@ -419,6 +496,11 @@ fn commit(bounty_id: BountyId, hash: Vec<u8>) {
                 solution_data: None,
             },
         );
+
+        let creator = bounty.creator;
+        let desc = bounty_desc_short(bounty);
+        let count = bounty.commitments.len();
+        emit_notif(&mut state.notifications, &mut state.next_notification_id, &creator, "commitment_received", Some(bounty_id), format!("New commitment on \"{}\" ({} total)", desc, count));
     });
 }
 
@@ -428,7 +510,8 @@ fn commit(bounty_id: BountyId, hash: Vec<u8>) {
 
 #[ic_cdk::update]
 fn reveal(bounty_id: BountyId, solution: Vec<u8>, salt: Vec<u8>) {
-    let caller = require_authenticated();
+    assert!(solution.len() <= MAX_SOLUTION_BYTES, "Solution too large (max 1MB)");
+    let caller = require_authenticated_rate_limited();
 
     with_state_mut(|state| {
         let bounty = state.bounties.get_mut(&bounty_id).unwrap_or_else(|| ic_cdk::trap("Bounty not found"));
@@ -439,7 +522,7 @@ fn reveal(bounty_id: BountyId, solution: Vec<u8>, salt: Vec<u8>) {
 
         // Transition to Reveal phase on first reveal
         if bounty.phase == BountyPhase::Commit {
-            assert!(ic_cdk::api::time() >= bounty.deadline, "Deadline not reached yet");
+            assert!(crate::state::now_from_offset(state.time_offset_ns) >= bounty.deadline, "Deadline not reached yet");
             bounty.phase = BountyPhase::Reveal;
         }
 
@@ -458,6 +541,10 @@ fn reveal(bounty_id: BountyId, solution: Vec<u8>, salt: Vec<u8>) {
 
         commitment.revealed = true;
         commitment.solution_data = Some(solution);
+
+        let creator = bounty.creator;
+        let desc = bounty_desc_short(bounty);
+        emit_notif(&mut state.notifications, &mut state.next_notification_id, &creator, "solution_revealed", Some(bounty_id), format!("A solution was revealed on \"{}\"", desc));
     });
 }
 
@@ -471,7 +558,7 @@ fn propose_evaluation(
     scores: Vec<(Principal, u8)>,
     distribution: Vec<(Principal, Tokens)>,
 ) {
-    let caller = require_authenticated();
+    let caller = require_authenticated_rate_limited();
 
     with_state_mut(|state| {
         let bounty = state.bounties.get_mut(&bounty_id).unwrap_or_else(|| ic_cdk::trap("Bounty not found"));
@@ -514,7 +601,7 @@ fn propose_evaluation(
             distribution: dist_map,
         });
 
-        let now = ic_cdk::api::time();
+        let now = crate::state::now_from_offset(state.time_offset_ns);
         bounty.phase = BountyPhase::ChallengeWindow {
             deadline: now + CHALLENGE_WINDOW_NS,
         };
@@ -525,6 +612,12 @@ fn propose_evaluation(
             std::time::Duration::from_nanos(CHALLENGE_WINDOW_NS),
             async move { auto_finalize_no_challenge(bid); },
         );
+
+        let desc = bounty_desc_short(bounty);
+        let submitters: Vec<Principal> = bounty.commitments.keys().cloned().collect();
+        for sub in submitters {
+            emit_notif(&mut state.notifications, &mut state.next_notification_id, &sub, "evaluation_proposed", Some(bounty_id), format!("Evaluation proposed on \"{}\". Challenge window open (24h)", desc));
+        }
     });
 }
 
@@ -533,7 +626,7 @@ fn propose_evaluation(
 pub fn auto_finalize_no_challenge(bounty_id: BountyId) {
     let should_finalize = with_state(|state| {
         state.bounties.get(&bounty_id).map_or(false, |b| {
-            matches!(b.phase, BountyPhase::ChallengeWindow { deadline } if ic_cdk::api::time() >= deadline)
+            matches!(b.phase, BountyPhase::ChallengeWindow { deadline } if crate::state::now_from_offset(state.time_offset_ns) >= deadline)
                 && b.challenger.is_none()
         })
     });
@@ -550,7 +643,7 @@ pub fn auto_finalize_no_challenge(bounty_id: BountyId) {
 
 #[ic_cdk::update]
 async fn challenge(bounty_id: BountyId) {
-    let caller = require_authenticated();
+    let caller = require_authenticated_rate_limited();
 
     // Phase 1: read-only validation (before async gap)
     let (challenger_bond_amount, token) = with_state(|state| {
@@ -558,7 +651,7 @@ async fn challenge(bounty_id: BountyId) {
         assert!(caller != bounty.creator, "Creator cannot challenge own proposal");
 
         if let BountyPhase::ChallengeWindow { deadline } = bounty.phase {
-            assert!(ic_cdk::api::time() < deadline, "Challenge window expired");
+            assert!(crate::state::now_from_offset(state.time_offset_ns) < deadline, "Challenge window expired");
         } else {
             ic_cdk::trap("Not in challenge window");
         }
@@ -571,10 +664,16 @@ async fn challenge(bounty_id: BountyId) {
         ((bounty.amount * CHALLENGER_BOND_PCT / 100).max(MIN_BOND_E8S), bounty.token.clone())
     });
 
-    // Collect challenger bond deposit
-    crate::ledger::collect_deposit(&token, &caller, challenger_bond_amount)
-        .await
-        .unwrap_or_else(|e| ic_cdk::trap(&format!("Bond deposit failed: {}", e)));
+    // Collect challenger bond
+    if token == TokenId::ICP {
+        crate::ledger::collect_deposit(&token, &caller, challenger_bond_amount)
+            .await
+            .unwrap_or_else(|e| ic_cdk::trap(&format!("Bond deposit failed: {}", e)));
+    } else {
+        crate::ledger::collect_via_icrc2(&token, &caller, challenger_bond_amount)
+            .await
+            .unwrap_or_else(|e| ic_cdk::trap(&format!("Bond collection failed: {}", e)));
+    }
 
     // Phase 2: get VRF randomness (async inter-canister call)
     let (seed_bytes,) = ic_cdk::api::management_canister::main::raw_rand()
@@ -610,7 +709,7 @@ async fn challenge(bounty_id: BountyId) {
         bounty.challenger_bond = challenger_bond;
         bounty.invited_evaluators = selected;
 
-        let now = ic_cdk::api::time();
+        let now = crate::state::now_from_offset(state.time_offset_ns);
         bounty.phase = BountyPhase::EvaluatorAcceptance {
             deadline: now + EVALUATOR_ACCEPTANCE_NS,
         };
@@ -621,6 +720,21 @@ async fn challenge(bounty_id: BountyId) {
             std::time::Duration::from_nanos(EVALUATOR_ACCEPTANCE_NS),
             async move { check_acceptance_quorum(bid); },
         );
+
+        let desc = bounty_desc_short(bounty);
+        // Notify creator
+        emit_notif(&mut state.notifications, &mut state.next_notification_id, &bounty.creator, "challenge_initiated", Some(bounty_id), format!("Your evaluation on \"{}\" was challenged!", desc));
+        // Notify challenger
+        emit_notif(&mut state.notifications, &mut state.next_notification_id, &caller, "challenge_confirmed", Some(bounty_id), format!("Challenge submitted on \"{}\". Evaluators being selected.", desc));
+        // Notify other submitters
+        let others: Vec<Principal> = bounty.submitters().into_iter().filter(|p| *p != caller).collect();
+        for sub in others {
+            emit_notif(&mut state.notifications, &mut state.next_notification_id, &sub, "challenge_initiated", Some(bounty_id), format!("Evaluation on \"{}\" was challenged — BTS evaluation starting", desc));
+        }
+        // Notify invited evaluators
+        for eval in &bounty.invited_evaluators {
+            emit_notif(&mut state.notifications, &mut state.next_notification_id, eval, "evaluator_invited", Some(bounty_id), format!("You're invited to evaluate \"{}\" — accept within 4 hours", desc));
+        }
     });
 }
 
@@ -631,6 +745,17 @@ async fn challenge(bounty_id: BountyId) {
 #[ic_cdk::update]
 async fn finalize_no_challenge(bounty_id: BountyId) {
     require_authenticated();
+    // Verify deadline has actually passed before allowing manual finalize
+    let can_finalize = with_state(|state| {
+        state.bounties.get(&bounty_id).map_or(false, |b| {
+            if let BountyPhase::ChallengeWindow { deadline } = b.phase {
+                crate::state::now_from_offset(state.time_offset_ns) >= deadline && b.challenger.is_none()
+            } else {
+                false
+            }
+        })
+    });
+    assert!(can_finalize, "Cannot finalize: challenge window not expired or bounty not in ChallengeWindow phase");
     do_finalize_no_challenge(bounty_id).await;
 }
 
@@ -639,7 +764,7 @@ async fn do_finalize_no_challenge(bounty_id: BountyId) {
         let bounty = state.bounties.get_mut(&bounty_id)?;
 
         if let BountyPhase::ChallengeWindow { deadline } = bounty.phase {
-            if ic_cdk::api::time() < deadline {
+            if crate::state::now_from_offset(state.time_offset_ns) < deadline {
                 return None;
             }
         } else {
@@ -647,9 +772,9 @@ async fn do_finalize_no_challenge(bounty_id: BountyId) {
         }
 
         let eval = bounty.proposed_eval.as_ref()?;
-        let transfers: Vec<(Principal, u64)> = eval.distribution.iter().map(|(&p, &a)| (p, a)).collect();
+        let mut transfers: Vec<(Principal, u64)> = eval.distribution.iter().map(|(&p, &a)| (p, a)).collect();
 
-        // Merge payouts from this evaluation
+        // Merge payouts from this evaluation (gross amounts)
         for (&p, &a) in &eval.distribution {
             *bounty.payouts.entry(p).or_insert(0) += a;
         }
@@ -658,6 +783,12 @@ async fn do_finalize_no_challenge(bounty_id: BountyId) {
         let eval_total: u64 = eval.distribution.values().sum();
         bounty.total_paid += eval_total;
 
+        // Deduct platform fee from transfers
+        let fee = deduct_platform_fee(&mut transfers);
+        if fee > 0 {
+            *state.platform_fees.entry(bounty.token.symbol().to_string()).or_insert(0) += fee;
+        }
+
         // Continuous bounties return to Commit if pool not exhausted
         if bounty.bounty_type == BountyType::Continuous && bounty.total_paid < bounty.amount {
             bounty.phase = BountyPhase::Commit;
@@ -665,6 +796,16 @@ async fn do_finalize_no_challenge(bounty_id: BountyId) {
             bounty.phase = BountyPhase::Settled;
         }
         bounty.proposed_eval = None;
+
+        let desc = bounty_desc_short(bounty);
+        let creator = bounty.creator;
+        let token_sym = bounty.token.symbol();
+        emit_notif(&mut state.notifications, &mut state.next_notification_id, &creator, "bounty_finalized", Some(bounty_id), format!("Bounty \"{}\" finalized — no challenges received", desc));
+        for &(recipient, amount) in &transfers {
+            if amount > 0 {
+                emit_notif(&mut state.notifications, &mut state.next_notification_id, &recipient, "payout_sent", Some(bounty_id), format!("Payout of {:.4} {} from \"{}\"", amount as f64 / 1e8_f64, token_sym, desc));
+            }
+        }
 
         Some((transfers, bounty.proposer_bond, bounty.creator, bounty.token.clone(), bounty.bounty_type == BountyType::Continuous))
     });
@@ -716,7 +857,7 @@ fn register_as_evaluator(category: String) {
 
 #[ic_cdk::update]
 fn unregister_evaluator(category: String) {
-    let caller = require_authenticated();
+    let caller = require_authenticated_rate_limited();
 
     with_state_mut(|state| {
         if let Some(pool) = state.evaluator_pool.get_mut(&category) {
@@ -731,7 +872,7 @@ fn unregister_evaluator(category: String) {
 
 #[ic_cdk::update]
 async fn accept_evaluation(bounty_id: BountyId) {
-    let caller = require_authenticated();
+    let caller = require_authenticated_rate_limited();
 
     let (bond, token) = with_state(|state| {
         let bounty = state.bounties.get(&bounty_id).unwrap_or_else(|| ic_cdk::trap("Bounty not found"));
@@ -744,9 +885,15 @@ async fn accept_evaluation(bounty_id: BountyId) {
     });
 
     // Collect evaluator bond
-    crate::ledger::collect_deposit(&token, &caller, bond)
-        .await
-        .unwrap_or_else(|e| ic_cdk::trap(&format!("Bond deposit failed: {}", e)));
+    if token == TokenId::ICP {
+        crate::ledger::collect_deposit(&token, &caller, bond)
+            .await
+            .unwrap_or_else(|e| ic_cdk::trap(&format!("Bond deposit failed: {}", e)));
+    } else {
+        crate::ledger::collect_via_icrc2(&token, &caller, bond)
+            .await
+            .unwrap_or_else(|e| ic_cdk::trap(&format!("Bond collection failed: {}", e)));
+    }
 
     with_state_mut(|state| {
         let bounty = state.bounties.get_mut(&bounty_id).unwrap_or_else(|| ic_cdk::trap("Bounty not found"));
@@ -756,6 +903,10 @@ async fn accept_evaluation(bounty_id: BountyId) {
         }
         bounty.evaluators.push(caller);
         bounty.evaluator_bonds.insert(caller, bond);
+
+        let desc = bounty_desc_short(bounty);
+        let token_sym = bounty.token.symbol();
+        emit_notif(&mut state.notifications, &mut state.next_notification_id, &caller, "evaluator_accepted", Some(bounty_id), format!("You accepted evaluation for \"{}\". Bond: {:.4} {}", desc, bond as f64 / 1e8_f64, token_sym));
     });
 }
 
@@ -778,7 +929,9 @@ pub fn check_acceptance_quorum(bounty_id: BountyId) {
         }
 
         let accepted = bounty.evaluators.len();
-        let now = ic_cdk::api::time();
+        let now = crate::state::now_from_offset(state.time_offset_ns);
+
+        let desc = bounty_desc_short(bounty);
 
         if accepted >= MIN_EVALUATORS_FLOOR {
             bounty.phase = BountyPhase::BtsEvaluation {
@@ -789,15 +942,39 @@ pub fn check_acceptance_quorum(bounty_id: BountyId) {
                 std::time::Duration::from_nanos(EVALUATOR_DEADLINE_NS),
                 async move { auto_settle(bid); },
             );
+            // Notify evaluators that BTS started
+            for eval in &bounty.evaluators {
+                emit_notif(&mut state.notifications, &mut state.next_notification_id, eval, "bts_started", Some(bounty_id), format!("BTS evaluation started for \"{}\". Submit your report within 2 hours", desc));
+            }
+            // Notify submitters
+            let submitters = bounty.submitters();
+            for sub in submitters {
+                emit_notif(&mut state.notifications, &mut state.next_notification_id, &sub, "bts_started", Some(bounty_id), format!("BTS evaluation started for \"{}\"", desc));
+            }
+            emit_notif(&mut state.notifications, &mut state.next_notification_id, &bounty.creator, "bts_started", Some(bounty_id), format!("BTS evaluation started for \"{}\" ({} evaluators)", desc, accepted));
             Vec::new()
         } else {
-            // Insufficient → fallback: accept creator's proposal, return bonds
+            // Insufficient → fallback: accept creator's proposal, return bonds + pay out
             if let Some(ref eval) = bounty.proposed_eval {
                 bounty.payouts = eval.distribution.clone();
+                bounty.total_paid = eval.distribution.values().sum();
             }
             bounty.phase = BountyPhase::Settled;
 
-            let mut refunds: Vec<(Principal, u64)> = Vec::new();
+            // Notify about fallback
+            emit_notif(&mut state.notifications, &mut state.next_notification_id, &bounty.creator, "quorum_failed", Some(bounty_id), format!("Not enough evaluators for \"{}\". Your proposal was accepted.", desc));
+            if let Some(ch) = bounty.challenger {
+                emit_notif(&mut state.notifications, &mut state.next_notification_id, &ch, "quorum_failed", Some(bounty_id), format!("Not enough evaluators for \"{}\". Creator's proposal accepted, bonds refunded.", desc));
+            }
+
+            // Build payout transfers with platform fee
+            let mut payout_transfers: Vec<(Principal, u64)> = bounty.payouts.iter().map(|(&p, &a)| (p, a)).collect();
+            let fee = deduct_platform_fee(&mut payout_transfers);
+            if fee > 0 {
+                *state.platform_fees.entry(bounty.token.symbol().to_string()).or_insert(0) += fee;
+            }
+
+            let mut refunds = payout_transfers;
             // Return proposer bond to creator
             refunds.push((bounty.creator, bounty.proposer_bond));
             // Return challenger bond
@@ -859,13 +1036,13 @@ fn submit_evaluation(
     scores: Vec<(Principal, u8)>,
     predictions: Vec<(Principal, Vec<f64>)>,
 ) {
-    let caller = require_authenticated();
+    let caller = require_authenticated_rate_limited();
 
     with_state_mut(|state| {
         let bounty = state.bounties.get_mut(&bounty_id).unwrap_or_else(|| ic_cdk::trap("Bounty not found"));
 
         if let BountyPhase::BtsEvaluation { deadline } = bounty.phase {
-            assert!(ic_cdk::api::time() < deadline, "BTS deadline passed");
+            assert!(crate::state::now_from_offset(state.time_offset_ns) < deadline, "BTS deadline passed");
         } else {
             ic_cdk::trap("Not in BTS evaluation phase");
         }
@@ -910,6 +1087,9 @@ fn submit_evaluation(
                 predictions: predictions.into_iter().collect(),
             },
         );
+
+        let desc = bounty_desc_short(bounty);
+        emit_notif(&mut state.notifications, &mut state.next_notification_id, &caller, "evaluation_submitted", Some(bounty_id), format!("Your evaluation report for \"{}\" was submitted", desc));
     });
 }
 
@@ -940,6 +1120,7 @@ fn do_settle_bts(state: &mut State, bounty_id: BountyId) -> Vec<(Principal, u64)
     // Compute BTS scores
     let bts_scores = crate::bts::compute_bts_scores(&reports, &submissions);
 
+
     // Compute final submission scores
     let final_scores = crate::bts::compute_final_scores(
         &reports,
@@ -968,7 +1149,16 @@ fn do_settle_bts(state: &mut State, bounty_id: BountyId) -> Vec<(Principal, u64)
         false
     };
 
-    // Compute payouts (with rounding remainder to top scorer)
+    // Evaluator reward: 5% of pool split equally among evaluators who submitted reports
+    let evaluator_reward_pool = amount * EVALUATOR_REWARD_PCT / 100;
+    let submitter_pool = amount - evaluator_reward_pool;
+    let reward_per_evaluator = if !evaluators.is_empty() {
+        evaluator_reward_pool / evaluators.len() as u64
+    } else {
+        0
+    };
+
+    // Compute payouts for submitters (from 95% of pool)
     let mut payouts: HashMap<Principal, Tokens> = HashMap::new();
 
     let total_score: f64 = final_scores.values().sum();
@@ -978,7 +1168,7 @@ fn do_settle_bts(state: &mut State, bounty_id: BountyId) -> Vec<(Principal, u64)
         let mut best_score: f64 = -1.0;
 
         for (sub, &score) in &final_scores {
-            let payout = ((score / total_score) * amount as f64) as Tokens;
+            let payout = ((score / total_score) * submitter_pool as f64) as Tokens;
             payouts.insert(*sub, payout);
             paid += payout;
             if score > best_score {
@@ -988,11 +1178,18 @@ fn do_settle_bts(state: &mut State, bounty_id: BountyId) -> Vec<(Principal, u64)
         }
 
         // Give rounding remainder to top scorer
-        let remainder = amount.saturating_sub(paid);
+        let remainder = submitter_pool.saturating_sub(paid);
         if remainder > 0 {
             if let Some(top) = best_sub {
                 *payouts.entry(top).or_insert(0) += remainder;
             }
+        }
+    }
+
+    // Add evaluator rewards to payouts
+    for eval in &evaluators {
+        if reward_per_evaluator > 0 {
+            *payouts.entry(*eval).or_insert(0) += reward_per_evaluator;
         }
     }
 
@@ -1050,9 +1247,41 @@ fn do_settle_bts(state: &mut State, bounty_id: BountyId) -> Vec<(Principal, u64)
         bounty.phase = BountyPhase::Settled;
     }
 
-    // Return all transfers to execute
-    let mut transfers: Vec<(Principal, u64)> = payouts.into_iter().collect();
-    // Return evaluator bonds
+    // Emit BTS result notifications
+    let desc = bounty_desc_short(bounty);
+    let token_sym = bounty.token.symbol();
+    // Notify creator
+    let verdict = if proposer_correct { "Your proposal was correct" } else { "Challenger was correct" };
+    emit_notif(&mut state.notifications, &mut state.next_notification_id, &creator, "bts_settled", Some(bounty_id), format!("BTS results for \"{}\": {}", desc, verdict));
+    // Notify challenger
+    if let Some(ch) = challenger {
+        let ch_verdict = if proposer_correct { "Creator's proposal was upheld" } else { "Your challenge was successful!" };
+        emit_notif(&mut state.notifications, &mut state.next_notification_id, &ch, "bts_settled", Some(bounty_id), format!("BTS results for \"{}\": {}", desc, ch_verdict));
+    }
+    // Notify submitters with payouts
+    for (sub, &score) in &bounty.final_scores {
+        let payout = bounty.payouts.get(sub).copied().unwrap_or(0);
+        if payout > 0 {
+            emit_notif(&mut state.notifications, &mut state.next_notification_id, sub, "payout_sent", Some(bounty_id), format!("Payout of {:.4} {} from \"{}\" (score: {:.1})", payout as f64 / 1e8_f64, token_sym, desc, score));
+        } else {
+            emit_notif(&mut state.notifications, &mut state.next_notification_id, sub, "bts_settled", Some(bounty_id), format!("BTS results for \"{}\": score {:.1}, no payout", desc, score));
+        }
+    }
+    // Notify evaluators — bond returned + reputation updated
+    for eval in &evaluators {
+        let bond = bounty.evaluator_bonds.get(eval).copied().unwrap_or(0);
+        emit_notif(&mut state.notifications, &mut state.next_notification_id, eval, "evaluator_bond_returned", Some(bounty_id), format!("Evaluation complete for \"{}\". Bond of {:.4} {} returned, reputation updated.", desc, bond as f64 / 1e8_f64, token_sym));
+    }
+
+    // Return all transfers to execute — apply platform fee to payouts only (not bonds)
+    let mut payout_transfers: Vec<(Principal, u64)> = payouts.into_iter().collect();
+    let fee = deduct_platform_fee(&mut payout_transfers);
+    if fee > 0 {
+        *state.platform_fees.entry(bounty.token.symbol().to_string()).or_insert(0) += fee;
+    }
+
+    let mut transfers = payout_transfers;
+    // Return evaluator bonds (no fee on bond returns)
     for (eval, &bond) in &bounty.evaluator_bonds {
         transfers.push((*eval, bond));
     }
@@ -1064,7 +1293,7 @@ async fn settle_bts(bounty_id: BountyId) {
     let (transfers, token) = with_state_mut(|state| {
         let bounty = state.bounties.get(&bounty_id).unwrap_or_else(|| ic_cdk::trap("Bounty not found"));
         if let BountyPhase::BtsEvaluation { deadline } = bounty.phase {
-            assert!(ic_cdk::api::time() >= deadline, "BTS deadline not reached");
+            assert!(crate::state::now_from_offset(state.time_offset_ns) >= deadline, "BTS deadline not reached");
         } else {
             ic_cdk::trap("Not in BTS evaluation phase");
         }
@@ -1083,7 +1312,7 @@ async fn settle_bts(bounty_id: BountyId) {
 
 #[ic_cdk::query]
 fn get_deposit_address() -> String {
-    let caller = require_authenticated();
+    let caller = require_authenticated_rate_limited();
     crate::ledger::deposit_address(&caller).to_hex()
 }
 
@@ -1094,7 +1323,7 @@ fn get_canister_principal() -> candid::Principal {
 
 #[ic_cdk::update]
 async fn withdraw(token: String) -> u64 {
-    let caller = require_authenticated();
+    let caller = require_authenticated_rate_limited();
     let token_id = TokenId::from_str(&token).unwrap_or_else(|| ic_cdk::trap("Invalid token"));
     crate::ledger::withdraw_deposit(&token_id, &caller)
         .await
@@ -1102,15 +1331,45 @@ async fn withdraw(token: String) -> u64 {
 }
 
 #[ic_cdk::update]
+async fn withdraw_to(destination: String, amount: Tokens) -> u64 {
+    let caller = require_authenticated_rate_limited();
+    assert!(amount > 0, "Amount must be > 0");
+
+    // Parse destination as AccountIdentifier (hex) or Principal
+    let to = if destination.len() == 64 {
+        // 64-char hex = AccountIdentifier
+        
+        ic_ledger_types::AccountIdentifier::from_hex(&destination)
+            .unwrap_or_else(|_| ic_cdk::trap("Invalid account identifier"))
+    } else {
+        // Try as Principal
+        let principal = candid::Principal::from_text(&destination)
+            .unwrap_or_else(|_| ic_cdk::trap("Invalid destination: expected account ID (64 hex) or principal"));
+        ic_ledger_types::AccountIdentifier::new(&principal, &ic_ledger_types::DEFAULT_SUBACCOUNT)
+    };
+
+    // Check caller's deposit balance
+    let token_id = TokenId::ICP;
+    let balance = crate::ledger::check_deposit(&token_id, &caller).await;
+    let fee = 10_000u64; // 0.0001 ICP
+    assert!(balance >= amount + fee, "Insufficient deposit balance (need {} + {} fee, have {})", amount, fee, balance);
+
+    // Send from caller's subaccount to destination
+    crate::ledger::send_tokens_to_account(&token_id, &to, amount)
+        .await
+        .unwrap_or_else(|e| ic_cdk::trap(&format!("Transfer failed: {}", e)))
+}
+
+#[ic_cdk::update]
 async fn get_deposit_balance(token: String) -> u64 {
-    let caller = require_authenticated();
+    let caller = require_authenticated_rate_limited();
     let token_id = TokenId::from_str(&token).unwrap_or_else(|| ic_cdk::trap("Invalid token"));
     crate::ledger::check_deposit(&token_id, &caller).await
 }
 
 #[ic_cdk::update]
 async fn get_balance(token: String) -> u64 {
-    let caller = require_authenticated();
+    let caller = require_authenticated_rate_limited();
     let token_id = TokenId::from_str(&token).unwrap_or_else(|| ic_cdk::trap("Invalid token"));
     crate::ledger::icrc1_balance_of(&token_id, &caller).await
 }
@@ -1122,7 +1381,13 @@ fn get_bounty(bounty_id: BountyId) -> Option<Bounty> {
 
 #[ic_cdk::query]
 fn list_bounties() -> Vec<(BountyId, Bounty)> {
-    with_state(|state| state.bounties.iter().map(|(&id, b)| (id, b.clone())).collect())
+    // Capped at 200 most recent bounties to prevent OOM
+    with_state(|state| {
+        let mut entries: Vec<(BountyId, Bounty)> = state.bounties.iter().map(|(&id, b)| (id, b.clone())).collect();
+        entries.sort_by(|a, b| b.0.cmp(&a.0)); // newest first
+        entries.truncate(200);
+        entries
+    })
 }
 
 #[ic_cdk::query]
@@ -1184,13 +1449,14 @@ fn update_profile(nickname: String, avatar_url: String, bio: String, visibility:
             bio: String::new(),
             links: Vec::new(),
             visibility: ProfileVisibility::default(),
-            created_at: ic_cdk::api::time(),
+            created_at: crate::state::now_from_offset(state.time_offset_ns),
             total_earned: 0,
             total_spent: 0,
             bounties_created: 0,
             bounties_submitted: 0,
             bounties_won: 0,
             evaluations_done: 0,
+            pinned_bounties: Vec::new(),
         });
         profile.nickname = nickname;
         profile.avatar_url = avatar_url;
@@ -1213,13 +1479,14 @@ fn update_avatar(avatar: Vec<u8>) -> bool {
             bio: String::new(),
             links: Vec::new(),
             visibility: ProfileVisibility::default(),
-            created_at: ic_cdk::api::time(),
+            created_at: crate::state::now_from_offset(state.time_offset_ns),
             total_earned: 0,
             total_spent: 0,
             bounties_created: 0,
             bounties_submitted: 0,
             bounties_won: 0,
             evaluations_done: 0,
+            pinned_bounties: Vec::new(),
         });
         profile.avatar = Some(avatar);
         true
@@ -1343,6 +1610,119 @@ fn get_my_profile() -> Option<UserProfile> {
 }
 
 // ══════════════════════════════════════════════
+//  Portfolio
+// ══════════════════════════════════════════════
+
+#[ic_cdk::query]
+fn get_user_portfolio(target: Principal) -> Vec<PortfolioEntry> {
+    let caller = ic_cdk::api::caller();
+    let is_self = caller == target;
+
+    with_state(|state| {
+        // Check visibility for non-self views
+        if !is_self {
+            if let Some(profile) = state.profiles.get(&target) {
+                if !profile.visibility.show_bounty_history {
+                    return vec![];
+                }
+            }
+        }
+
+        let mut entries: Vec<PortfolioEntry> = Vec::new();
+
+        for (id, bounty) in &state.bounties {
+            let desc = if bounty.description.len() > 120 {
+                format!("{}…", &bounty.description[..120])
+            } else {
+                bounty.description.clone()
+            };
+
+            let payout_for = |p: &Principal| -> Tokens {
+                bounty.payouts.get(p).copied().unwrap_or(0)
+            };
+            let score_for = |p: &Principal| -> Option<f64> {
+                let target = *p;
+                bounty.final_scores.iter().find(|(pr, _)| **pr == target).map(|(_, s)| *s)
+            };
+
+            if bounty.creator == target {
+                entries.push(PortfolioEntry {
+                    bounty_id: *id,
+                    role: "created".to_string(),
+                    bounty_type: bounty.bounty_type.clone(),
+                    token: bounty.token.clone(),
+                    description: desc.clone(),
+                    category: bounty.category.clone(),
+                    amount: bounty.amount,
+                    phase: bounty.phase.clone(),
+                    created_at: bounty.created_at,
+                    payout: 0,
+                    score: None,
+                });
+            }
+
+            if bounty.commitments.contains_key(&target) {
+                let user_payout = payout_for(&target);
+                let role = if user_payout > 0 { "won" } else { "submitted" };
+                entries.push(PortfolioEntry {
+                    bounty_id: *id,
+                    role: role.to_string(),
+                    bounty_type: bounty.bounty_type.clone(),
+                    token: bounty.token.clone(),
+                    description: desc.clone(),
+                    category: bounty.category.clone(),
+                    amount: bounty.amount,
+                    phase: bounty.phase.clone(),
+                    created_at: bounty.created_at,
+                    payout: user_payout,
+                    score: score_for(&target),
+                });
+            }
+
+            if bounty.evaluator_reports.contains_key(&target) {
+                entries.push(PortfolioEntry {
+                    bounty_id: *id,
+                    role: "evaluated".to_string(),
+                    bounty_type: bounty.bounty_type.clone(),
+                    token: bounty.token.clone(),
+                    description: desc.clone(),
+                    category: bounty.category.clone(),
+                    amount: bounty.amount,
+                    phase: bounty.phase.clone(),
+                    created_at: bounty.created_at,
+                    payout: payout_for(&target),
+                    score: None,
+                });
+            }
+        }
+
+        entries.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        entries
+    })
+}
+
+#[ic_cdk::update]
+fn update_pinned_bounties(ids: Vec<BountyId>) {
+    let caller = require_authenticated_rate_limited();
+    assert!(ids.len() <= 6, "Maximum 6 pinned bounties");
+
+    with_state_mut(|state| {
+        // Validate caller participated in each bounty
+        for id in &ids {
+            let bounty = state.bounties.get(id).expect("Bounty not found");
+            let participated = bounty.creator == caller
+                || bounty.commitments.contains_key(&caller)
+                || bounty.evaluator_reports.contains_key(&caller);
+            assert!(participated, "You must be a participant of bounty {}", id);
+        }
+
+        if let Some(profile) = state.profiles.get_mut(&caller) {
+            profile.pinned_bounties = ids;
+        }
+    });
+}
+
+// ══════════════════════════════════════════════
 //  Suggestions
 // ══════════════════════════════════════════════
 
@@ -1374,7 +1754,7 @@ fn submit_suggestion(suggestion_type: String, text: String) -> u64 {
             role: role.to_string(),
             suggestion_type,
             text,
-            created_at: ic_cdk::api::time(),
+            created_at: crate::state::now_from_offset(state.time_offset_ns),
             status: "pending".to_string(),
         });
         id
@@ -1392,6 +1772,8 @@ fn resolve_suggestion(id: u64, approve: bool) {
     with_state_mut(|state| {
         if let Some(s) = state.suggestions.iter_mut().find(|s| s.id == id) {
             s.status = if approve { "approved".to_string() } else { "rejected".to_string() };
+            let status_word = if approve { "approved" } else { "rejected" };
+            emit_notif(&mut state.notifications, &mut state.next_notification_id, &s.suggested_by, "suggestion_resolved", None, format!("Your suggestion \"{}\" was {}", if s.text.len() > 30 { format!("{}...", &s.text[..30]) } else { s.text.clone() }, status_word));
         }
     });
 }
@@ -1463,6 +1845,43 @@ fn get_admin_stats() -> AdminStats {
             categories: category_counts.into_iter().collect(),
         }
     })
+}
+
+#[ic_cdk::query]
+fn get_platform_fees() -> Vec<(String, u64)> {
+    require_authenticated();
+    with_state(|state| {
+        state.platform_fees.iter().map(|(k, v)| (k.clone(), *v)).collect()
+    })
+}
+
+/// Withdraw accumulated platform fees to admin's account.
+#[ic_cdk::update]
+async fn withdraw_platform_fees(token: String) {
+    let admin = require_admin();
+    let token_id = TokenId::from_str(&token).unwrap_or_else(|| ic_cdk::trap("Invalid token"));
+
+    let amount = with_state_mut(|state| {
+        let entry = state.platform_fees.get_mut(token_id.symbol()).unwrap_or_else(|| ic_cdk::trap("No fees for this token"));
+        let a = *entry;
+        if a == 0 { ic_cdk::trap("No fees to withdraw"); }
+        *entry = 0;
+        a
+    });
+
+    let fee = crate::types::token_config(&token_id).transfer_fee;
+    if amount <= fee {
+        ic_cdk::trap("Fee amount too small to cover transfer fee");
+    }
+
+    let result = crate::ledger::send_tokens(&token_id, &admin, amount - fee).await;
+    if let Err(e) = result {
+        // Restore fees if transfer failed
+        with_state_mut(|state| {
+            *state.platform_fees.entry(token_id.symbol().to_string()).or_insert(0) += amount;
+        });
+        ic_cdk::trap(&format!("Withdraw failed: {}", e));
+    }
 }
 
 #[ic_cdk::query]
@@ -1679,6 +2098,174 @@ fn get_reputation_map(principal: Principal) -> Vec<(String, f64)> {
 }
 
 // ══════════════════════════════════════════════
+//  Notifications
+// ══════════════════════════════════════════════
+
+#[ic_cdk::query]
+fn get_notifications(since_id: u64, limit: u64) -> Vec<crate::types::Notification> {
+    let caller = require_authenticated();
+    let limit = (limit as usize).min(50).max(1);
+    with_state(|state| {
+        state.notifications.get(&caller)
+            .map(|list| {
+                list.iter()
+                    .filter(|n| since_id == 0 || n.id > since_id)
+                    .take(limit)
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default()
+    })
+}
+
+#[ic_cdk::query]
+fn get_unread_notification_count() -> u64 {
+    let caller = require_authenticated();
+    with_state(|state| {
+        state.notifications.get(&caller)
+            .map(|list| list.iter().filter(|n| !n.read).count() as u64)
+            .unwrap_or(0)
+    })
+}
+
+#[ic_cdk::update]
+fn mark_notifications_read(ids: Vec<u64>) {
+    let caller = require_authenticated();
+    with_state_mut(|state| {
+        if let Some(list) = state.notifications.get_mut(&caller) {
+            for n in list.iter_mut() {
+                if ids.contains(&n.id) {
+                    n.read = true;
+                }
+            }
+        }
+    });
+}
+
+#[ic_cdk::update]
+fn mark_all_notifications_read() {
+    let caller = require_authenticated();
+    with_state_mut(|state| {
+        if let Some(list) = state.notifications.get_mut(&caller) {
+            for n in list.iter_mut() {
+                n.read = true;
+            }
+        }
+    });
+}
+
+/// Get all unread notifications across all users since a given ID.
+/// Used by the Telegram relay worker for push notifications.
+/// Returns: vec of (principal_text, notification)
+#[ic_cdk::query]
+fn get_pending_telegram_notifications(since_id: u64) -> Vec<(String, crate::types::Notification)> {
+    with_state(|state| {
+        let mut result = Vec::new();
+        for (principal, notifs) in &state.notifications {
+            for n in notifs {
+                if n.id > since_id && !n.read {
+                    result.push((principal.to_text(), n.clone()));
+                }
+            }
+        }
+        result.sort_by_key(|(_, n)| n.id);
+        result.truncate(50);
+        result
+    })
+}
+
+/// HTTP query endpoint for Telegram worker polling.
+/// GET /notifications?since=<id> returns JSON array of {principal, message, bounty_id, id}
+#[ic_cdk::query]
+fn http_request(request: crate::types::HttpRequest) -> crate::types::HttpResponse {
+    let path = request.url.split('?').next().unwrap_or("");
+    if path == "/notifications" {
+        let since_id: u64 = request.url
+            .split("since=")
+            .nth(1)
+            .and_then(|s| s.split('&').next())
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0);
+
+        let pending = with_state(|state| {
+            let mut result = Vec::new();
+            for (principal, notifs) in &state.notifications {
+                for n in notifs {
+                    if n.id > since_id && !n.read {
+                        result.push(format!(
+                            r#"{{"principal":"{}","message":"{}","bounty_id":{},"id":{}}}"#,
+                            principal.to_text(),
+                            n.message.replace('"', r#"\""#).replace('\n', "\\n"),
+                            n.bounty_id.map(|id| id.to_string()).unwrap_or_else(|| "null".to_string()),
+                            n.id
+                        ));
+                    }
+                }
+            }
+            result
+        });
+
+        let body = format!("[{}]", pending.join(","));
+        crate::types::HttpResponse {
+            status_code: 200,
+            headers: vec![
+                ("Content-Type".to_string(), "application/json".to_string()),
+                ("Access-Control-Allow-Origin".to_string(), "*".to_string()),
+            ],
+            body: body.into_bytes(),
+        }
+    } else {
+        crate::types::HttpResponse {
+            status_code: 404,
+            headers: vec![],
+            body: b"Not found".to_vec(),
+        }
+    }
+}
+
+// ══════════════════════════════════════════════
+//  Bounty Comments (public discussion)
+// ══════════════════════════════════════════════
+
+const MAX_COMMENTS_PER_BOUNTY: usize = 200;
+const MAX_COMMENT_LENGTH: usize = 2000;
+
+#[ic_cdk::update]
+fn post_comment(bounty_id: BountyId, text: String) {
+    let caller = require_authenticated();
+    assert!(!text.trim().is_empty(), "Comment cannot be empty");
+    assert!(text.len() <= MAX_COMMENT_LENGTH, "Comment too long (max {} chars)", MAX_COMMENT_LENGTH);
+
+    with_state_mut(|state| {
+        rate_limit_check(state, &caller);
+        assert!(state.bounties.contains_key(&bounty_id), "Bounty not found");
+
+        let now = crate::state::now_from_offset(state.time_offset_ns);
+        let comment = crate::types::BountyComment {
+            id: state.next_comment_id,
+            bounty_id,
+            author: caller,
+            text: text.trim().to_string(),
+            created_at: now,
+        };
+        state.next_comment_id += 1;
+
+        let comments = state.bounty_comments.entry(bounty_id).or_default();
+        comments.push(comment);
+        if comments.len() > MAX_COMMENTS_PER_BOUNTY {
+            comments.remove(0);
+        }
+    });
+}
+
+#[ic_cdk::query]
+fn get_comments(bounty_id: BountyId) -> Vec<crate::types::BountyComment> {
+    with_state(|state| {
+        state.bounty_comments.get(&bounty_id).cloned().unwrap_or_default()
+    })
+}
+
+// ══════════════════════════════════════════════
 //  Test Mode (local development only)
 // ══════════════════════════════════════════════
 
@@ -1693,6 +2280,23 @@ fn set_test_mode(enabled: bool) {
 #[ic_cdk::query]
 fn is_test_mode() -> bool {
     crate::state::is_test_mode()
+}
+
+/// Time warp: advance virtual clock by `minutes` (test mode only).
+/// All deadline checks will see time as (real_time + offset).
+#[ic_cdk::update]
+fn time_warp(minutes: u64) {
+    require_admin();
+    assert!(crate::state::is_test_mode(), "Only available in test mode");
+    let ns = minutes * 60 * 1_000_000_000;
+    with_state_mut(|state| {
+        state.time_offset_ns = state.time_offset_ns.saturating_add(ns);
+    });
+}
+
+#[ic_cdk::query]
+fn get_time_offset() -> u64 {
+    with_state(|state| state.time_offset_ns / 1_000_000_000 / 60) // return in minutes
 }
 
 /// Dev faucet: credit `amount` e8s to caller's deposit balance (test mode only).
@@ -1727,47 +2331,47 @@ fn reset_state() {
 /// Makes challenge windows, acceptance windows, and BTS deadlines expire immediately,
 /// then triggers the corresponding timer callback.
 #[ic_cdk::update]
-fn expire_bounty_deadline(bounty_id: BountyId) {
+async fn expire_bounty_deadline(bounty_id: BountyId) {
     require_admin();
     assert!(crate::state::is_test_mode(), "Only available in test mode");
-    let now = ic_cdk::api::time();
+    let expired = crate::state::now().saturating_sub(1);
     let phase_kind = with_state_mut(|state| {
         let bounty = state.bounties.get_mut(&bounty_id)
             .unwrap_or_else(|| ic_cdk::trap("Bounty not found"));
         match &bounty.phase {
             BountyPhase::Commit => {
                 if bounty.deadline > 0 {
-                    bounty.deadline = now;
+                    bounty.deadline = expired;
                 }
                 "commit"
             }
             BountyPhase::ChallengeWindow { .. } => {
-                bounty.phase = BountyPhase::ChallengeWindow { deadline: now };
+                bounty.phase = BountyPhase::ChallengeWindow { deadline: expired };
                 "challenge"
             }
             BountyPhase::EvaluatorAcceptance { .. } => {
-                bounty.phase = BountyPhase::EvaluatorAcceptance { deadline: now };
+                bounty.phase = BountyPhase::EvaluatorAcceptance { deadline: expired };
                 "acceptance"
             }
             BountyPhase::BtsEvaluation { .. } => {
-                bounty.phase = BountyPhase::BtsEvaluation { deadline: now };
+                bounty.phase = BountyPhase::BtsEvaluation { deadline: expired };
                 "bts"
             }
             _ => ic_cdk::trap("No deadline to expire in current phase"),
         }
     });
 
-    // Trigger the corresponding timer callback immediately
+    // Trigger the corresponding callback immediately (awaited for test determinism)
     let bid = bounty_id;
     match phase_kind {
         "challenge" => {
-            auto_finalize_no_challenge(bid);
+            do_finalize_no_challenge(bid).await;
         }
         "acceptance" => {
             check_acceptance_quorum(bid);
         }
         "bts" => {
-            ic_cdk::spawn(async move { auto_settle(bid); });
+            auto_settle(bid);
         }
         _ => {}
     }
@@ -1795,7 +2399,7 @@ fn seed_test_bounty(
         _ => ic_cdk::trap("Invalid bounty type"),
     };
 
-    let now = ic_cdk::api::time();
+    let now = crate::state::now();
     let deadline = now + 24 * 60 * 60 * 1_000_000_000; // 24h from now
 
     with_state_mut(|state| {

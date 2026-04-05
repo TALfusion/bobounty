@@ -1,5 +1,6 @@
 <script>
   import { CATEGORIES } from '$lib/create-bounty/bounty-utils.js';
+  import { parseError } from '$lib/utils.js';
 
   let { backend, principal, onback, ongotodashboard } = $props();
 
@@ -31,7 +32,7 @@
       toast("Suggestion sent! We'll review it.", "success");
       suggestText = "";
       showSuggest = false;
-    } catch (e) { toast(e.message || "Failed to send", "error"); }
+    } catch (e) { toast(parseError(e), "error"); }
     suggestSending = false;
   }
 
@@ -71,11 +72,11 @@
   <section class="hero">
     <div class="hero-tag">Truth Market Protocol</div>
     <h1>The Decentralized Jury</h1>
-    <p class="hero-p">When bounty creators and submitters disagree, <strong>you</strong> decide. Score submissions using Schelling Point consensus. Earn ICP for honest evaluation. No trust required — just math.</p>
-    <a href="#register" class="hero-cta">
-      Start evaluating
+    <p class="hero-p">When bounty creators and submitters disagree, <strong>you</strong> decide. Score submissions using Schelling Point consensus. Earn ICP for honest judging. No trust required — just math.</p>
+    <button class="hero-cta" onclick={ongotodashboard}>
+      Become a Judge
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M7 17l9.2-9.2M17 17V7.8H7.8"/></svg>
-    </a>
+    </button>
   </section>
 
   <!-- ====== HOW IT WORKS — TIMELINE ====== -->
@@ -94,8 +95,8 @@
         <div class="tl-dot"></div>
         <div class="tl-content">
           <div class="tl-num">2</div>
-          <h3>Evaluators selected</h3>
-          <p>The canister calls <code>raw_rand()</code> (on-chain VRF) to randomly select evaluators from the category pool. No one can predict or manipulate the selection.</p>
+          <h3>Judges selected</h3>
+          <p>The canister calls <code>raw_rand()</code> (on-chain VRF) to randomly select judges from the category pool. No one can predict or manipulate the selection.</p>
         </div>
       </div>
       <div class="tl-item">
@@ -103,7 +104,7 @@
         <div class="tl-content">
           <div class="tl-num">3</div>
           <h3>Accept & bond</h3>
-          <p>Selected evaluators have 4 hours to accept and lock a 5% bond. Minimum 3 evaluators required to proceed.</p>
+          <p>Selected judges have 4 hours to accept and lock a 5% bond. Minimum 3 judges required to proceed.</p>
         </div>
       </div>
       <div class="tl-item">
@@ -111,7 +112,7 @@
         <div class="tl-content">
           <div class="tl-num">4</div>
           <h3>Score submissions</h3>
-          <p>Each evaluator independently scores every submission 0-100. No communication — everyone converges on the natural <strong>Schelling focal point</strong>.</p>
+          <p>Each judge independently scores every submission 0-100. No communication — everyone converges on the natural <strong>Schelling focal point</strong>.</p>
         </div>
       </div>
       <div class="tl-item">
@@ -119,7 +120,7 @@
         <div class="tl-content">
           <div class="tl-num">5</div>
           <h3>Consensus & payout</h3>
-          <p>The focal score is the median. Evaluators close to it earn more. Final scores are weighted by reputation. Bonds and bounty are redistributed.</p>
+          <p>The focal score is the median. Judges close to it earn more. Final scores are weighted by reputation. Bonds and bounty are redistributed.</p>
         </div>
       </div>
     </div>
@@ -130,7 +131,7 @@
     <div class="math-card">
       <div class="math-left">
         <h2>Schelling Point Consensus</h2>
-        <p>Each evaluator is incentivized to report their <em>true</em> assessment — because that's what rational others will converge on. Lying is punished by the math, not by moderators.</p>
+        <p>Each judge is incentivized to report their <em>true</em> assessment — because that's what rational others will converge on. Lying is punished by the math, not by moderators.</p>
         <div class="math-points">
           <div class="mp"><span class="mp-icon">S<sub>i</sub></span> Your Schelling score — how close you are to the consensus focal point</div>
           <div class="mp"><span class="mp-icon">m<sub>i</sub></span> Your reputation multiplier (0-3) — built over time through honest work</div>
@@ -156,7 +157,7 @@
     <div class="num-sep"></div>
     <div class="num"><span class="num-val">10%</span><span class="num-lbl">Challenger bond</span></div>
     <div class="num-sep"></div>
-    <div class="num"><span class="num-val">5%</span><span class="num-lbl">Evaluator bond</span></div>
+    <div class="num"><span class="num-val">5%</span><span class="num-lbl">Judge bond</span></div>
     <div class="num-sep"></div>
     <div class="num"><span class="num-val">24h</span><span class="num-lbl">Challenge window</span></div>
     <div class="num-sep"></div>
@@ -165,7 +166,7 @@
 
   <!-- ====== INCENTIVES ====== -->
   <section class="incentives">
-    <h2>Why honest evaluation pays</h2>
+    <h2>Why honest judging pays</h2>
     <div class="inc-grid">
       <div class="inc-card">
         <div class="inc-icon green">
@@ -185,7 +186,7 @@
         <div class="inc-icon purple">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
         </div>
-        <h3>Evaluator rewards</h3>
+        <h3>Judge rewards</h3>
         <p>Closer to the Schelling focal point = higher S<sub>i</sub> = more weight = bigger share of rewards. Reputation compounds over time.</p>
       </div>
     </div>
@@ -195,7 +196,7 @@
   <section class="rep-section">
     <div class="rep-card">
       <h2>Reputation system</h2>
-      <p>Per-category multiplier <strong>m &#8712; [0, 3]</strong>. Built through consistent honest evaluation.</p>
+      <p>Per-category multiplier <strong>m &#8712; [0, 3]</strong>. Built through consistent honest judging.</p>
       <div class="rep-formula">
         <code>m_new = m_old &#215; 0.95 + 0.15 &#215; (Si - Savg) / (Smax - Savg)</code>
       </div>
@@ -210,95 +211,23 @@
 
   <!-- ====== REGISTER ====== -->
   <section class="register" id="register">
-    <h2>Choose your categories</h2>
-    <p class="reg-sub">Reputation is maintained per category. Pick areas where you have real expertise. Click a category to see subcategories.</p>
-
-    <div class="cat-list">
-      {#each CATEGORIES as cat}
-        <div class="cat-group" class:expanded={expandedCat === cat.value}>
-          <button class="cat-header" onclick={() => expandedCat = expandedCat === cat.value ? null : cat.value}>
-            <span class="cat-label">{cat.label}</span>
-            <span class="cat-count">
-              {#if cat.subs}
-                {@const selected = cat.subs.filter(s => selectedCats.has(s.value)).length}
-                {#if selected > 0}<span class="cat-selected">{selected}</span>{/if}
-              {/if}
-            </span>
-            <svg class="cat-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>
-          </button>
-          {#if expandedCat === cat.value && cat.subs}
-            <div class="sub-grid">
-              {#each cat.subs as sub}
-                <button class="sub-item" class:on={selectedCats.has(sub.value)} onclick={() => toggleCat(sub.value)}>
-                  <div class="sub-check" class:checked={selectedCats.has(sub.value)}>
-                    {#if selectedCats.has(sub.value)}<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6L9 17l-5-5"/></svg>{/if}
-                  </div>
-                  <span>{sub.label}</span>
-                </button>
-              {/each}
-            </div>
-          {/if}
-        </div>
-      {/each}
-    </div>
-
-    {#if selectedCats.size > 0}
-      <div class="selected-tags">
-        {#each [...selectedCats] as val}
-          <span class="sel-tag">
-            {val}
-            <button class="sel-remove" onclick={() => toggleCat(val)}>
-              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M18 6L6 18M6 6l12 12"/></svg>
-            </button>
-          </span>
-        {/each}
-      </div>
-    {/if}
-
-    <div class="suggest-row">
-      <span class="suggest-label">Don't see your area?</span>
-      {#if !showSuggest}
-        <button class="suggest-btn" onclick={() => showSuggest = true}>Suggest a category</button>
-      {:else}
-        <div class="suggest-form">
-          <div class="suggest-type-row">
-            <button class="stype" class:active={suggestType === "category"} onclick={() => suggestType = "category"}>Category</button>
-            <button class="stype" class:active={suggestType === "subcategory"} onclick={() => suggestType = "subcategory"}>Subcategory</button>
-          </div>
-          <div class="suggest-input-row">
-            <input type="text" bind:value={suggestText} placeholder={suggestType === "category" ? "e.g. Audio Engineering" : "e.g. Blender 3D (under Design)"} maxlength="100" onkeydown={(e) => e.key === "Enter" && submitSuggestion()} />
-            <button class="suggest-send" onclick={submitSuggestion} disabled={!suggestText.trim() || suggestSending}>
-              {suggestSending ? "..." : "Send"}
-            </button>
-          </div>
-        </div>
-      {/if}
-    </div>
-
-    {#if registeredAny}
-      <div class="done-banner">
-        <div class="done-text">
-          <strong>You're in.</strong>
-          <span>Head to your dashboard to manage categories and see incoming evaluations.</span>
-        </div>
-        <button class="done-btn" onclick={ongotodashboard}>Open Dashboard</button>
-      </div>
-    {:else}
-      <button class="reg-btn" onclick={registerAll} disabled={registering || selectedCats.size === 0}>
-        {registering ? "Registering..." : `Register in ${selectedCats.size} categor${selectedCats.size === 1 ? 'y' : 'ies'}`}
-      </button>
-    {/if}
+    <h2>Ready to judge?</h2>
+    <p class="reg-sub">Pick your categories, build your reputation, and earn ICP for honest judging.</p>
+    <button class="reg-btn" onclick={ongotodashboard}>
+      Become a Judge
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M7 17l9.2-9.2M17 17V7.8H7.8"/></svg>
+    </button>
   </section>
 
   <!-- ====== FAQ ====== -->
   <section class="faq-section">
     <h2>Questions</h2>
     {#each [
-      ["Do I need ICP to register?", "No. Registration is free. You only need ICP when you accept a specific evaluation — the 5% bond. It's returned on honest evaluation."],
-      ["Can I lose money?", "Only if you evaluate dishonestly. If your scores consistently diverge from the Schelling focal point, you lose your bond and reputation drops. Honest evaluators always profit."],
-      ["What's a Schelling focal point?", "The natural convergence point that rational evaluators independently arrive at. For most subjective work, honest assessment IS the focal point — people's genuine opinions tend to cluster."],
+      ["Do I need ICP to register?", "No. Registration is free. You only need ICP when you accept a specific evaluation — the 5% bond. It's returned on honest judging."],
+      ["Can I lose money?", "Only if you evaluate dishonestly. If your scores consistently diverge from the Schelling focal point, you lose your bond and reputation drops. Honest judges always profit."],
+      ["What's a Schelling focal point?", "The natural convergence point that rational judges independently arrive at. For most subjective work, honest assessment IS the focal point — people's genuine opinions tend to cluster."],
       ["How is selection random?", "The canister calls raw_rand() — Internet Computer's verifiable random function. The randomness comes from the subnet's threshold BLS signature. No one, including node operators, can predict or influence it."],
-      ["What if not enough evaluators accept?", "If fewer than 3 evaluators accept within 4 hours, the creator's original proposal is automatically accepted and all bonds are returned."],
+      ["What if not enough judges accept?", "If fewer than 3 judges accept within 4 hours, the creator's original proposal is automatically accepted and all bonds are returned."],
     ] as [q, a]}
       <details class="faq">
         <summary>{q}</summary>

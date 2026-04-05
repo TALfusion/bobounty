@@ -16,6 +16,31 @@
 
   let { bounties, getPhaseKey, onselect } = $props();
 
+  // Nickname cache for creators
+  let nicknames = $state({});
+
+  $effect(() => {
+    for (const b of bounties) {
+      const key = shortPrincipal(b.creator); // use as cache key
+      const pid = b.creator;
+      if (nicknames[key] !== undefined) continue;
+      nicknames[key] = null; // loading
+      backend.get_profile(pid).then(res => {
+        if (res.length > 0 && res[0].nickname) {
+          nicknames[key] = res[0].nickname;
+          nicknames = { ...nicknames };
+        } else {
+          nicknames[key] = "";
+        }
+      }).catch(() => { nicknames[key] = ""; });
+    }
+  });
+
+  function creatorName(b) {
+    const key = shortPrincipal(b.creator);
+    return nicknames[key] || key;
+  }
+
   // Lazy-load bounty cover images
   let imageUrls = $state({});
 
@@ -94,6 +119,9 @@
   }
 
   function getTitle(desc) {
+    // Extract first heading content, or first line, or first 80 chars
+    const h1 = desc.match(/<h[12][^>]*>(.*?)<\/h[12]>/i);
+    if (h1) return stripHtml(h1[1]);
     const plain = stripHtml(desc);
     const nl = plain.indexOf('\n');
     if (nl > 0 && nl < 120) return plain.slice(0, nl);
@@ -102,10 +130,18 @@
   }
 
   function getBody(desc) {
+    // Get text after first heading, stripping all HTML
+    const h1 = desc.match(/<h[12][^>]*>.*?<\/h[12]>/i);
+    if (h1) {
+      const afterTitle = desc.slice(h1.index + h1[0].length);
+      // Get content of next paragraph or section
+      const nextP = afterTitle.match(/<p[^>]*>(.*?)<\/p>/i);
+      if (nextP) return stripHtml(nextP[1]);
+      return stripHtml(afterTitle).slice(0, 140);
+    }
     const plain = stripHtml(desc);
     const nl = plain.indexOf('\n');
     if (nl > 0 && nl < 120) return plain.slice(nl + 1).trim();
-    // If no newline but title is short, show rest as body
     if (plain.length > 80) return plain.slice(80).trim();
     return '';
   }
@@ -151,7 +187,7 @@
           <div class="footer-left">
             <span class="creator">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-              {shortPrincipal(b.creator)}
+              {creatorName(b)}
             </span>
             <span class="stat">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>

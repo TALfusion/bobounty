@@ -44,47 +44,71 @@ export async function initAuth() {
     return;
   }
 
-  // Check AuthClient (II / NFID) — these use browser delegation, no password needed
+  // Check AuthClient (II / NFID)
   const client = await AuthClient.create();
   authClient.set(client);
 
   if (await client.isAuthenticated()) {
     const savedMethod = localStorage.getItem('bobounty_auth_method') || 'ii';
-    await handleAuthenticated(client, savedMethod);
-    isUnlocked.set(true); // II/NFID don't need password unlock
+    // If user has set a password, require it before unlocking
+    if (isPasswordSet()) {
+      hasSavedSession.set(true);
+      // Store that this is an II/NFID session waiting for unlock
+      sessionStorage.setItem('bobounty_pending_ii', 'true');
+      // Don't auto-login — wait for password unlock
+    } else {
+      await handleAuthenticated(client, savedMethod);
+      isUnlocked.set(true);
+      // Prompt password setup after first II/NFID login
+      needsPasswordSetup.set(true);
+    }
   }
 }
 
 /// Unlock with password — verifies password then loads identity
 export async function unlockWithPassword(password) {
-  const savedIdentity = localStorage.getItem('bobounty_identity');
-  if (!savedIdentity) return false;
-
-  // Verify password against stored hash OR encrypted mnemonic
+  // Verify password against stored hash
   const storedHash = localStorage.getItem('bobounty_pwd_hash');
   if (storedHash) {
     const hash = await hashPassword(password);
     if (hash !== storedHash) return false;
   } else {
-    // First time — no hash stored yet, try decrypting mnemonic to verify
+    // No password set yet — try decrypting mnemonic to verify
     const encrypted = localStorage.getItem('bobounty_encrypted_mnemonic');
     if (encrypted) {
       try {
         await decryptData(encrypted, password);
       } catch {
-        return false; // wrong password
+        return false;
       }
     }
-    // Save hash for future quick verification
     const hash = await hashPassword(password);
     localStorage.setItem('bobounty_pwd_hash', hash);
   }
 
-  // Password correct — load identity
+  // Check if this is an II/NFID session waiting for unlock
+  const pendingII = sessionStorage.getItem('bobounty_pending_ii');
+  if (pendingII) {
+    sessionStorage.removeItem('bobounty_pending_ii');
+    const client = get(authClient) || await AuthClient.create();
+    authClient.set(client);
+    if (await client.isAuthenticated()) {
+      const savedMethod = localStorage.getItem('bobounty_auth_method') || 'ii';
+      await handleAuthenticated(client, savedMethod);
+      hasSessionPassword.set(true);
+      isUnlocked.set(true);
+      return true;
+    }
+    return false;
+  }
+
+  // Mnemonic identity unlock
+  const savedIdentity = localStorage.getItem('bobounty_identity');
+  if (!savedIdentity) return false;
+
   try {
     const identity = Ed25519KeyIdentity.fromJSON(savedIdentity);
     await setIdentity(identity, 'mnemonic');
-    localStorage.setItem('bobounty_pwd_hash', await hashPassword(password));
     hasSessionPassword.set(true);
     isUnlocked.set(true);
     return true;
@@ -158,6 +182,11 @@ async function loginWith(provider) {
   const method = provider === 'nfid' ? 'nfid' : 'ii';
   await handleAuthenticated(client, method);
   localStorage.setItem('bobounty_auth_method', method);
+  isUnlocked.set(true);
+  // Prompt password setup if not set yet
+  if (!isPasswordSet()) {
+    needsPasswordSetup.set(true);
+  }
 }
 
 export async function login() {
@@ -260,7 +289,9 @@ export async function loginWithMnemonic(mnemonic) {
 export async function logout() {
   localStorage.removeItem('bobounty_identity');
   localStorage.removeItem('bobounty_auth_method');
-  // Don't remove pwd_hash — password persists across sessions
+  localStorage.removeItem('bobounty_pwd_hash');
+  localStorage.removeItem('bobounty_encrypted_mnemonic');
+  sessionStorage.removeItem('bobounty_pending_ii');
 
   const client = get(authClient);
   if (client) {

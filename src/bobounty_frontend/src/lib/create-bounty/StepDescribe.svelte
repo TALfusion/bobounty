@@ -304,8 +304,8 @@
   }
   .sub-chip:hover { color: #ccc; border-color: rgba(232,185,49,0.1); }
   .sub-chip.active {
-    background: rgba(96,165,250,0.1); border-color: rgba(96,165,250,0.3);
-    color: #60a5fa; font-weight: 600;
+    background: rgba(232,185,49,0.1); border-color: rgba(232,185,49,0.3);
+    color: var(--accent); font-weight: 600;
   }
 
   /* Suggest */

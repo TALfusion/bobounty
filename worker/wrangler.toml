@@ -1,3 +1,14 @@
 name = "bobounty-relay"
 main = "bobounty-relay.js"
 compatibility_date = "2024-01-01"
+
+[vars]
+FRONTEND_URL = "https://bobounty.com"
+# CANISTER_ID = "xxxxx-xxxxx-xxxxx-xxxxx-cai"  # set to mainnet backend canister
+
+[[kv_namespaces]]
+binding = "CHAT_KV"
+id = "0b2b846aab264647b744e76ca9bad879"
+
+[triggers]
+crons = ["*/1 * * * *"]

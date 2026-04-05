@@ -1,3 +1,5 @@
+#![allow(deprecated)] // ic_cdk 0.19 deprecates many APIs; suppress until upgrade
+
 mod types;
 mod state;
 mod api;

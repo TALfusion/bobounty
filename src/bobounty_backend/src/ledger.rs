@@ -1,7 +1,7 @@
 use candid::{Nat, Principal};
 use ic_ledger_types::{
     AccountIdentifier, Memo, Subaccount, Tokens as LedgerTokens,
-    TransferArgs, TransferError, DEFAULT_SUBACCOUNT, MAINNET_LEDGER_CANISTER_ID,
+    TransferArgs, TransferError, DEFAULT_SUBACCOUNT,
 };
 use icrc_ledger_types::icrc1::account::Account as Icrc1Account;
 use icrc_ledger_types::icrc2::transfer_from::{TransferFromArgs, TransferFromError};
@@ -20,7 +20,7 @@ fn transfer_fee_for(token: &TokenId) -> u64 {
 }
 
 fn canister_account() -> AccountIdentifier {
-    AccountIdentifier::new(&ic_cdk::api::id(), &DEFAULT_SUBACCOUNT)
+    AccountIdentifier::new(&ic_cdk::api::canister_self(), &DEFAULT_SUBACCOUNT)
 }
 
 fn principal_account(principal: &Principal) -> AccountIdentifier {
@@ -38,7 +38,7 @@ fn principal_subaccount(principal: &Principal) -> Subaccount {
 // ── ICP-specific (legacy deposit address) ──
 
 pub fn deposit_address(principal: &Principal) -> AccountIdentifier {
-    AccountIdentifier::new(&ic_cdk::api::id(), &principal_subaccount(principal))
+    AccountIdentifier::new(&ic_cdk::api::canister_self(), &principal_subaccount(principal))
 }
 
 // ── Balance ──
@@ -47,13 +47,13 @@ pub async fn check_deposit(token: &TokenId, principal: &Principal) -> u64 {
     if is_test_mode() {
         let key = (*principal, token.symbol().to_string());
         return crate::state::with_state(|s| {
-            s.dev_balances.get(&key).copied().unwrap_or(u64::MAX)
+            s.dev_balances.get(&key).copied().unwrap_or(0)
         });
     }
 
     let sub = principal_subaccount(principal);
     let ledger = ledger_id_for(token);
-    let account = AccountIdentifier::new(&ic_cdk::api::id(), &sub);
+    let account = AccountIdentifier::new(&ic_cdk::api::canister_self(), &sub);
 
     let (balance,): (LedgerTokens,) = ic_cdk::call(
         ledger,
@@ -68,7 +68,10 @@ pub async fn check_deposit(token: &TokenId, principal: &Principal) -> u64 {
 
 pub async fn icrc1_balance_of(token: &TokenId, principal: &Principal) -> u64 {
     if is_test_mode() {
-        return u64::MAX;
+        let key = (*principal, token.symbol().to_string());
+        return crate::state::with_state(|s| {
+            s.dev_balances.get(&key).copied().unwrap_or(0)
+        });
     }
     let account = Icrc1Account {
         owner: *principal,
@@ -89,18 +92,14 @@ pub async fn icrc1_balance_of(token: &TokenId, principal: &Principal) -> u64 {
 
 pub async fn collect_deposit(token: &TokenId, principal: &Principal, amount: u64) -> Result<u64, String> {
     if is_test_mode() {
-        // Deduct from dev_balances if present
         let key = (*principal, token.symbol().to_string());
         crate::state::with_state_mut(|s| {
-            if let Some(bal) = s.dev_balances.get_mut(&key) {
-                if *bal < amount {
-                    return Err(format!("Insufficient dev balance: have {}, need {}", bal, amount));
-                }
-                *bal -= amount;
-                Ok(0)
-            } else {
-                Ok(0) // u64::MAX virtual balance, allow
+            let bal = s.dev_balances.entry(key).or_insert(0);
+            if *bal < amount {
+                return Err(format!("Insufficient dev balance: have {}, need {}", bal, amount));
             }
+            *bal -= amount;
+            Ok(0)
         })?;
         return Ok(0);
     }
@@ -108,6 +107,15 @@ pub async fn collect_deposit(token: &TokenId, principal: &Principal, amount: u64
     let sub = principal_subaccount(principal);
     let ledger = ledger_id_for(token);
     let fee = transfer_fee_for(token);
+
+    // Check balance first — need amount + fee on subaccount
+    let balance = check_deposit(token, principal).await;
+    if balance < amount + fee {
+        return Err(format!(
+            "Insufficient deposit: have {}, need {} + {} fee = {}",
+            balance, amount, fee, amount + fee
+        ));
+    }
 
     let args = TransferArgs {
         memo: Memo(0),
@@ -131,15 +139,12 @@ pub async fn collect_via_icrc2(token: &TokenId, from_principal: &Principal, amou
     if is_test_mode() {
         let key = (*from_principal, token.symbol().to_string());
         crate::state::with_state_mut(|s| {
-            if let Some(bal) = s.dev_balances.get_mut(&key) {
-                if *bal < amount {
-                    return Err(format!("Insufficient dev balance: have {}, need {}", bal, amount));
-                }
-                *bal -= amount;
-                Ok(0)
-            } else {
-                Ok(0)
+            let bal = s.dev_balances.entry(key).or_insert(0);
+            if *bal < amount {
+                return Err(format!("Insufficient dev balance: have {}, need {}", bal, amount));
             }
+            *bal -= amount;
+            Ok(0)
         })?;
         return Ok(0);
     }
@@ -150,7 +155,7 @@ pub async fn collect_via_icrc2(token: &TokenId, from_principal: &Principal, amou
             subaccount: None,
         },
         to: Icrc1Account {
-            owner: ic_cdk::api::id(),
+            owner: ic_cdk::api::canister_self(),
             subaccount: None,
         },
         amount: Nat::from(amount),
@@ -174,6 +179,11 @@ pub async fn collect_via_icrc2(token: &TokenId, from_principal: &Principal, amou
 
 pub async fn withdraw_deposit(token: &TokenId, principal: &Principal) -> Result<u64, String> {
     if is_test_mode() {
+        let key = (*principal, token.symbol().to_string());
+        let bal = crate::state::with_state(|s| *s.dev_balances.get(&key).unwrap_or(&0));
+        if bal == 0 {
+            return Err("Nothing to withdraw (test mode balance: 0)".to_string());
+        }
         return Ok(0);
     }
 
@@ -229,6 +239,25 @@ pub async fn send_tokens(token: &TokenId, to: &Principal, amount: u64) -> Result
         .await
         .map_err(|e| format!("Ledger call failed: {:?}", e))?;
 
+    result.map_err(|e| format!("Transfer failed: {:?}", e))
+}
+
+pub async fn send_tokens_to_account(token: &TokenId, to: &AccountIdentifier, amount: u64) -> Result<u64, String> {
+    if amount == 0 { return Ok(0); }
+    if is_test_mode() { return Ok(0); }
+    let ledger = ledger_id_for(token);
+    let fee = transfer_fee_for(token);
+    let args = TransferArgs {
+        memo: Memo(0),
+        amount: LedgerTokens::from_e8s(amount),
+        fee: LedgerTokens::from_e8s(fee),
+        from_subaccount: None,
+        to: *to,
+        created_at_time: None,
+    };
+    let result: Result<u64, TransferError> = ic_ledger_types::transfer(ledger, &args)
+        .await
+        .map_err(|e| format!("Ledger call failed: {:?}", e))?;
     result.map_err(|e| format!("Transfer failed: {:?}", e))
 }
 

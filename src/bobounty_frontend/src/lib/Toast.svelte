@@ -7,7 +7,7 @@
 {#if toasts.length > 0}
   <div class="toast-container">
     {#each toasts as t (t.id)}
-      <div class="toast toast-{t.type}" role="alert">
+      <div class="toast toast-{t.type}" role="alert" aria-live="assertive">
         <span class="toast-msg">{t.message}</span>
         <button class="toast-close" onclick={() => dismiss(t.id)} aria-label="Close">&times;</button>
       </div>

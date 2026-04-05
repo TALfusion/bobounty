@@ -2,15 +2,77 @@
 <html lang="en">
 <head>
 	<meta charset="utf-8" />
-	<link rel="icon" type="image/png" href="%sveltekit.assets%/logo.png" />
+	<link rel="icon" href="%sveltekit.assets%/favicon.ico" sizes="16x16 32x32" />
+	<link rel="icon" type="image/png" href="%sveltekit.assets%/favicon-32.png" sizes="32x32" />
+	<link rel="icon" type="image/png" href="%sveltekit.assets%/favicon-192.png" sizes="192x192" />
+	<link rel="apple-touch-icon" href="%sveltekit.assets%/apple-touch-icon.png" />
+	<link rel="manifest" href="%sveltekit.assets%/manifest.json" />
+	<meta name="theme-color" content="#e8b931" />
 	<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-	<title>BoBounty</title>
+
+	<title>BoBounty — Decentralized Bug Bounty Platform on ICP</title>
+	<meta name="description" content="Post and solve bug bounties on the Internet Computer. Trustless escrow, BTS evaluation by independent judges, multi-token payouts. Fair rewards for security researchers." />
+	<meta name="keywords" content="bug bounty, ICP, Internet Computer, decentralized, smart contract, security, blockchain bounty, BTS evaluation" />
+	<meta name="author" content="BoBounty" />
+	<link rel="canonical" href="https://bobounty.com/" />
+
+	<!-- Open Graph -->
+	<meta property="og:type" content="website" />
+	<meta property="og:site_name" content="BoBounty" />
+	<meta property="og:title" content="BoBounty — Decentralized Bug Bounty Platform on ICP" />
+	<meta property="og:description" content="Post and solve bug bounties on the Internet Computer. Trustless escrow, BTS evaluation by independent judges, multi-token payouts." />
+	<meta property="og:image" content="https://bobounty.com/og-image.png" />
+	<meta property="og:url" content="https://bobounty.com/" />
+
+	<!-- Twitter Card -->
+	<meta name="twitter:card" content="summary_large_image" />
+	<meta name="twitter:title" content="BoBounty — Decentralized Bug Bounty Platform on ICP" />
+	<meta name="twitter:description" content="Post and solve bug bounties on the Internet Computer. Trustless escrow, BTS evaluation, multi-token payouts." />
+	<meta name="twitter:image" content="https://bobounty.com/og-image.png" />
+
+	<!-- JSON-LD Structured Data -->
+	<script type="application/ld+json">
+	{
+		"@context": "https://schema.org",
+		"@type": "WebApplication",
+		"name": "BoBounty",
+		"url": "https://bobounty.com",
+		"description": "Decentralized bug bounty platform on the Internet Computer. Post bounties, submit solutions, get fair evaluation through Bayesian Truth Serum.",
+		"applicationCategory": "SecurityApplication",
+		"operatingSystem": "Web",
+		"offers": {
+			"@type": "Offer",
+			"price": "0",
+			"priceCurrency": "USD"
+		}
+	}
+	</script>
+
 	<link rel="preconnect" href="https://fonts.googleapis.com">
 	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 	<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 	%sveltekit.head%
 </head>
 <body data-sveltekit-preload-data="hover">
+	<!-- SEO: visible to crawlers that don't execute JS -->
+	<noscript>
+		<h1>BoBounty — Decentralized Bug Bounty Platform</h1>
+		<p>Post and solve bug bounties on the Internet Computer blockchain. Trustless escrow, independent evaluation by judges using Bayesian Truth Serum, multi-token payouts in ICP and ICRC tokens.</p>
+		<h2>How it works</h2>
+		<ol>
+			<li><strong>Create a bounty</strong> — describe the task, set a reward in ICP or ICRC tokens, choose a deadline.</li>
+			<li><strong>Submit solutions</strong> — hunters submit their work. For BestOfPool bounties, solutions are committed as hashes first.</li>
+			<li><strong>Evaluation</strong> — the creator reviews and accepts, or independent judges score via BTS (Bayesian Truth Serum).</li>
+			<li><strong>Payout</strong> — funds are released from escrow to winners automatically.</li>
+		</ol>
+		<h2>Bounty types</h2>
+		<ul>
+			<li><strong>First Accepted</strong> — creator picks the first valid solution.</li>
+			<li><strong>Best of Pool</strong> — multiple submissions, scored and ranked.</li>
+			<li><strong>Continuous</strong> — ongoing bounty with partial payouts.</li>
+		</ul>
+		<p>Built on the Internet Computer Protocol (ICP). Fully on-chain, no intermediaries.</p>
+	</noscript>
 	<div style="display: contents">%sveltekit.body%</div>
 </body>
 </html>

@@ -9,6 +9,7 @@
   let chatSessionId = $state('');
   let chatPollInterval = null;
   let chatHidden = $state(false);
+  let lastPollTime = $state(0);
 
   const RELAY_URL = 'https://bobounty-relay.talfusion.workers.dev';
 
@@ -32,6 +33,10 @@
       if (saved) {
         chatMessages = JSON.parse(saved);
         chatStarted = chatMessages.length > 0;
+        const adminMsgs = chatMessages.filter(m => m.role === 'admin');
+        if (adminMsgs.length > 0) {
+          lastPollTime = Math.max(...adminMsgs.map(m => m.time || 0));
+        }
       }
     } catch { chatMessages = []; }
   }
@@ -40,6 +45,7 @@
     chatMessages = [];
     chatStarted = false;
     chatInput = '';
+    lastPollTime = 0;
     localStorage.removeItem('bobounty_chat_messages');
     localStorage.removeItem('bobounty_chat_session');
     getChatSessionId();
@@ -58,28 +64,16 @@
     chatStarted = true;
     saveChatMessages();
 
-    // Auto-reply on first message
-    if (chatMessages.filter(m => m.role === 'user').length === 1) {
-      setTimeout(() => {
-        chatMessages = [...chatMessages, { role: 'admin', text: "Thanks for reaching out! We'll get back to you shortly.", sender: 'BoBounty Bot', time: Date.now() }];
-        saveChatMessages();
-      }, 800);
-    }
-
-    // Send via relay worker (no tokens in frontend)
     try {
-      const esc = (s) => (s || '').replace(/[_*[\]()~`>#+=|{}.!-]/g, '\\$&');
-      const name = nickname || 'Anonymous';
-      const pid = principal || 'not logged in';
-      const profileUrl = principal ? `${window.location.origin}/#/profile/${principal}` : '';
-      let header = `💬 *BoBounty Support*\n\n👤 *${esc(name)}*\n🆔 \`${pid}\`\n`;
-      if (profileUrl) header += `🔗 [Profile](${profileUrl})\n`;
-      header += `📋 Session: \`${chatSessionId}\`\n\n`;
-      const escaped = esc(text);
       await fetch(`${RELAY_URL}/send`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: header + escaped }),
+        body: JSON.stringify({
+          text,
+          session: chatSessionId,
+          sender: nickname || 'Anonymous',
+          principal: principal || 'not logged in',
+        }),
       });
     } catch { /* silent */ }
 
@@ -88,8 +82,24 @@
   }
 
   async function pollChatMessages() {
-    // Direct Telegram mode — replies come through the group, no polling available
-    // Future: add relay worker for bidirectional chat
+    if (!chatSessionId || document.hidden) return;
+    try {
+      const res = await fetch(`${RELAY_URL}/poll?session=${chatSessionId}&after=${lastPollTime}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.messages && data.messages.length > 0) {
+        for (const msg of data.messages) {
+          const exists = chatMessages.some(m => m.role === 'admin' && m.time === msg.time && m.text === msg.text);
+          if (!exists) {
+            chatMessages = [...chatMessages, msg];
+            lastPollTime = Math.max(lastPollTime, msg.time);
+            playChatSound();
+          }
+        }
+        saveChatMessages();
+        scrollToBottom();
+      }
+    } catch { /* silent */ }
   }
 
   function playChatSound() {
@@ -110,6 +120,7 @@
     if (chatOpen) {
       getChatSessionId();
       loadChatMessages();
+      pollChatMessages();
       chatPollInterval = setInterval(pollChatMessages, 5000);
       setTimeout(scrollToBottom, 100);
     } else {
@@ -132,7 +143,7 @@
     }
   }
 
-  let hasAdminReply = $derived(chatMessages.some(m => m.role === 'admin' && m.sender !== 'BoBounty Bot'));
+  let hasAdminReply = $derived(chatMessages.some(m => m.role === 'admin'));
 </script>
 
 <div class="chat-widget" class:chat-hidden={chatHidden && !chatOpen}>
@@ -190,7 +201,7 @@
     </div>
   {/if}
 
-  <button class="chat-bubble-btn" onclick={toggleChat} title="Support">
+  <button class="chat-bubble-btn" onclick={toggleChat} title="Support" aria-label="Support chat">
     {#if chatOpen}
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
     {:else}
@@ -236,13 +247,6 @@
 
   .chat-intro { padding: 0.8rem 1rem; }
   .chat-intro p { font-size: 0.82rem; color: #ccc; margin-bottom: 0.8rem; line-height: 1.4; }
-  .chat-field { margin-bottom: 0.5rem; }
-  .chat-field input {
-    width: 100%; padding: 0.5rem 0.7rem; background: #12131e;
-    border: 1px solid #2a2b38; border-radius: 8px; color: #e0e0e0; font-size: 0.82rem;
-  }
-  .chat-field input:focus { outline: none; border-color: #e8b931; }
-  .chat-field input::placeholder { color: var(--text-muted); }
   .chat-user-info {
     display: flex; align-items: center; gap: 8px;
     padding: 0.5rem 0.7rem; background: rgba(232,185,49,0.06);
