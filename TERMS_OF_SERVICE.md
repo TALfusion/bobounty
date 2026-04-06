@@ -2,214 +2,133 @@
 
 **BoBounty**
 
-Last updated: April 2, 2026
+Last updated: April 5, 2026
 
 ---
 
-## What you're agreeing to
+## Agreement
 
-By using BoBounty you agree to these terms. If you don't agree, don't use it. There's no signup, no account creation — your first interaction with the protocol means you accept these terms.
-
----
-
-## What BoBounty is
-
-BoBounty is open-source software deployed as smart contracts (canisters) on the Internet Computer. It lets people create bounties for work, submit solutions, and resolve disputes through Schelling Point consensus.
-
-BoBounty is **not** a company, foundation, financial institution, escrow service, employment agency, or marketplace operator. It's a protocol. Code running on a blockchain.
+By accessing, interacting with, or using BoBounty in any way — including but not limited to visiting the website, connecting a wallet, creating a bounty, submitting a solution, participating as a judge, or making any transaction — you unconditionally agree to all terms below. If you do not agree, do not use BoBounty. Your use constitutes acceptance.
 
 ---
 
-## No guarantees
+## Nature of the Protocol
 
-The protocol is provided **as-is**. We make no warranties of any kind — explicit or implied — including but not limited to:
+BoBounty is autonomous, open-source software deployed as smart contracts (canisters) on the Internet Computer blockchain. It is **not** a company, corporation, foundation, partnership, legal entity, financial institution, escrow service, employment agency, marketplace operator, or intermediary of any kind.
 
-- That the protocol will work correctly, continuously, or without bugs
-- That smart contract logic is free of vulnerabilities
-- That funds deposited won't be lost due to bugs, exploits, or ICP network issues
-- That evaluations or dispute resolutions will be fair or accurate
-- That the protocol will be available at any specific time
-- That canister upgrades won't introduce issues
-
-**Use at your own risk.** This is experimental software on a public blockchain.
+There is no operator. There is no customer support obligation. There are no employees. The protocol executes code exactly as written — nothing more, nothing less.
 
 ---
 
-## Your responsibilities
+## Absolute Disclaimer of Liability
 
-You are responsible for:
+**TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, THE DEVELOPERS, CONTRIBUTORS, DEPLOYERS, AND ANY PERSONS ASSOCIATED WITH BOBOUNTY SHALL NOT BE LIABLE FOR ANY DAMAGES WHATSOEVER, INCLUDING BUT NOT LIMITED TO:**
 
-- **Your keys.** If you lose your seed phrase or private key, your funds and identity are gone. We can't recover them.
-- **Your interactions.** Every transaction you sign is your decision. We don't review, approve, or reverse transactions.
-- **Your compliance.** You're responsible for following the laws of your jurisdiction. We don't know where you are and can't advise you on local law.
-- **Your device security.** If your browser, device, or credentials are compromised, that's on you.
-- **Understanding the risks.** You're interacting with smart contracts that handle real value (ICP). Understand how the protocol works before putting money in.
+- Loss of funds, tokens, cryptocurrency, or digital assets of any kind
+- Loss of profits, revenue, business opportunities, or anticipated savings
+- Loss of data, information, or access
+- Bugs, errors, vulnerabilities, exploits, or defects in the smart contract code
+- Incorrect, delayed, or failed transactions
+- Errors in the Bayesian Truth Serum (BTS/RBTS) evaluation algorithm
+- Incorrect reputation calculations or evaluator scoring
+- Failed, delayed, or incorrect token transfers
+- Unauthorized access to accounts or wallets
+- Smart contract upgrades, migrations, or modifications
+- Network outages, downtime, or Internet Computer protocol failures
+- Actions or inactions of other users, evaluators, or judges
+- Any indirect, incidental, special, consequential, or punitive damages
 
----
-
-## Funds and bonds
-
-- When you create a bounty, you deposit ICP (bounty amount + proposer bond).
-- When you challenge, you deposit a challenger bond.
-- When you accept an evaluation, you deposit an evaluator bond.
-- Bonds are redistributed by smart contract logic based on the outcome of the dispute.
-
-**These transfers are irreversible.** There is no chargeback, refund button, or customer support that can reverse a blockchain transaction. The canister controller cannot manually move your funds outside of the protocol's defined logic.
-
-You may lose your bond if:
-- You propose scores that diverge significantly from the Schelling Point consensus
-- You challenge and the original proposer turns out to be correct
-- You accept an evaluation and fail to submit your scores, or score dishonestly
-
-This is by design. The bond system is what makes the protocol work.
+**This disclaimer applies regardless of the legal theory — whether in contract, tort, negligence, strict liability, or otherwise — even if advised of the possibility of such damages.**
 
 ---
 
-## Canister controller
+## User Assumes All Risk
 
-The canisters have a controller (the deployer). The controller can:
+You acknowledge and agree that:
 
-- Upgrade canister code (bug fixes, new features)
-- Migrate state during upgrades
+1. **You use BoBounty entirely at your own risk.** The protocol is provided "AS IS" and "AS AVAILABLE" without warranties of any kind, express or implied.
 
-The controller **cannot**:
-- Arbitrarily move user funds (transfers are executed by protocol logic)
-- Reverse settled bounties
-- Alter historical evaluation results
+2. **There is no guarantee that the code is free of bugs, errors, or vulnerabilities.** Smart contracts are experimental technology. Despite testing, undiscovered defects may exist that could result in partial or total loss of funds.
 
-We're being transparent: the controller has upgrade authority. If this concerns you, review the open-source code and make your own judgment. In the future, control may be transferred to a DAO or the NNS.
+3. **You are solely responsible for your own actions** on the protocol, including but not limited to: creating bounties, submitting solutions, challenging evaluations, participating as a judge, depositing or withdrawing funds, and managing your private keys.
 
----
+4. **You are solely responsible for securing your private keys, PEM files, seed phrases, and authentication credentials.** Loss of these credentials means permanent loss of access to your assets. No one can recover them for you.
 
-## What we don't do
+5. **You understand that blockchain transactions are irreversible.** Once a transaction is confirmed on the Internet Computer, it cannot be undone, reversed, or refunded.
 
-- We don't custody your funds (the ICP ledger does)
-- We don't verify anyone's identity
-- We don't review bounty descriptions for legality, accuracy, or quality
-- We don't mediate disputes outside the protocol's mechanisms
-- We don't guarantee any particular outcome
-- We don't provide financial, legal, or tax advice
-- We don't operate a money transmission service
+6. **You understand that the evaluation mechanism (RBTS) is algorithmic and automated.** Outcomes are determined by mathematics, not by human judgment or intervention. Results may differ from your expectations.
+
+7. **You understand that bonds may be forfeited.** Proposer bonds, challenger bonds, and evaluator bonds are subject to forfeiture based on the protocol's automated dispute resolution mechanism.
+
+8. **You are responsible for complying with all applicable laws** in your jurisdiction, including tax obligations, securities regulations, and any other legal requirements.
 
 ---
 
-## Prohibited use
+## No Warranties
 
-Don't use BoBounty for:
+THE PROTOCOL IS PROVIDED WITHOUT ANY WARRANTY OF ANY KIND, INCLUDING BUT NOT LIMITED TO:
 
-- Anything illegal in your jurisdiction
-- Money laundering or sanctions evasion
-- Funding terrorism or violence
-- Creating bounties for illegal activities
-- Submitting malicious code as solutions
-- Attempting to exploit, attack, or manipulate the protocol or other users
-- Sybil attacks (creating multiple identities to game the reputation system)
-- Colluding with other evaluators to manipulate scores
-
-We can't technically prevent all of this (it's a permissionless protocol), but if we become aware of it, we reserve the right to upgrade canister logic to address it.
+- Merchantability or fitness for a particular purpose
+- Accuracy, reliability, or completeness of any information
+- Uninterrupted, timely, secure, or error-free operation
+- Correction of defects or errors
+- Freedom from viruses, malware, or harmful components
+- Compatibility with any software or hardware
 
 ---
 
-## Intellectual property
+## No Fiduciary Duty
 
-- **The protocol code** is open source. Check the repo for the license.
-- **Bounty descriptions and submissions** are the intellectual property of whoever created them. The protocol stores them on-chain but doesn't claim ownership.
-- **By submitting a solution** to a bounty, you're making it available to the bounty creator and (after reveal) to the public. Don't submit work you don't have the right to share.
+No developer, contributor, or person associated with BoBounty owes any fiduciary duty to any user. No advisor-client, attorney-client, or any other professional relationship is created by your use of the protocol.
 
 ---
 
-## Limitation of liability
+## Third-Party Services
 
-**To the maximum extent permitted by applicable law:**
+BoBounty interacts with third-party services including but not limited to: the Internet Computer blockchain, ICP Ledger, ckBTC/ckETH/ckUSDT ledgers, Internet Identity, NFID, CoinGecko API, Cloudflare Workers, and Telegram Bot API. We have no control over these services and assume no responsibility for their availability, accuracy, or security.
 
-The protocol developers, contributors, canister controllers, and anyone associated with BoBounty shall not be liable for any damages — direct, indirect, incidental, consequential, special, or exemplary — arising from:
+---
 
-- Use or inability to use the protocol
-- Loss of funds, tokens, or digital assets
-- Smart contract bugs or vulnerabilities
-- Incorrect evaluation outcomes
-- Missed deadlines or failed transactions
-- ICP network downtime, congestion, or failures
-- Unauthorized access to your device or credentials
-- Actions of other users
-- Canister upgrades or migrations
-- Any other cause related to the protocol
+## Code is Law
 
-**Your total maximum claim against us for any reason is zero.** The protocol is free to use (you pay gas and bonds to the blockchain, not to us).
+The smart contract code is the definitive reference for how the protocol operates. In case of any conflict between these Terms and the actual behavior of the deployed code, the code prevails. You are encouraged to review the open-source code before using the protocol.
 
 ---
 
 ## Indemnification
 
-You agree to hold harmless the protocol developers, contributors, and canister controllers from any claims, losses, or expenses (including legal fees) arising from:
-
-- Your use of the protocol
-- Your violation of these terms
-- Your violation of any applicable law
-- Disputes between you and other users
+You agree to indemnify, defend, and hold harmless all developers, contributors, deployers, and any persons associated with BoBounty from and against any and all claims, damages, losses, costs, and expenses (including legal fees) arising from your use of the protocol, your violation of these Terms, or your violation of any applicable law.
 
 ---
 
-## Dispute resolution between users
+## Platform Fee
 
-Disputes about bounty evaluations are resolved by the protocol's Schelling Point consensus mechanism. That's the whole point.
-
-If you disagree with an evaluation outcome, the protocol has a challenge mechanism. Use it.
-
-We do not mediate, arbitrate, or intervene in disputes between users outside of what the protocol code does automatically.
+BoBounty charges an 8% platform fee on bounty payouts. This fee is automatically deducted by the smart contract. By using the protocol, you agree to this fee structure. The fee may be modified through smart contract upgrades.
 
 ---
 
-## Availability
+## Modification of Terms
 
-The protocol runs on the Internet Computer. We don't control ICP uptime. Canisters can run out of cycles (computation credits). The frontend is served from an asset canister that depends on ICP infrastructure.
-
-We don't guarantee uptime, and we don't promise to keep the canisters funded forever. If the canisters run out of cycles, the protocol stops working until someone tops them up.
-
----
-
-## Changes to these terms
-
-We can change these terms. The "Last updated" date shows when. Continued use after changes means you accept the new terms. If a change is significant, we'll try to make it visible, but we're not committing to a specific notification mechanism.
+These Terms may be updated at any time without prior notice. Continued use of the protocol after modifications constitutes acceptance of the updated Terms. It is your responsibility to review these Terms periodically.
 
 ---
 
 ## Severability
 
-If any part of these terms is found unenforceable by a court, that part gets dropped. Everything else stays.
+If any provision of these Terms is found to be unenforceable or invalid, that provision shall be limited or eliminated to the minimum extent necessary, and the remaining provisions shall remain in full force and effect.
 
 ---
 
-## Entire agreement
+## Governing Law
 
-These terms, together with the Privacy Policy, are the complete agreement between you and the protocol. No side deals, no verbal promises.
-
----
-
-## Age requirement
-
-You must be 18 or older (or the age of majority in your jurisdiction) to use BoBounty.
+These Terms shall be interpreted in accordance with the laws applicable to decentralized protocols operating on public blockchains. You agree that any disputes shall be resolved through individual arbitration, not class action, and you waive any right to participate in class-action lawsuits or class-wide arbitration.
 
 ---
 
-## No class actions
+## Contact
 
-To the extent permitted by law, any dispute must be brought individually. You waive any right to participate in class actions, class arbitrations, or representative proceedings related to BoBounty.
-
----
-
-## Acknowledgment of risk
-
-By using BoBounty, you acknowledge that:
-
-1. You understand how the bounty lifecycle, bond system, and Schelling Point consensus work
-2. You understand that funds deposited in smart contracts can be lost
-3. You understand that on-chain actions are irreversible
-4. You understand that evaluation outcomes depend on other users' behavior, not our intervention
-5. You understand that this is experimental software and you're using it at your own risk
-6. You have not been told or led to believe that using BoBounty is risk-free or guaranteed to be profitable
-7. You are not relying on any statement by the developers as investment or financial advice
+BoBounty is a decentralized protocol with no formal legal entity. For technical inquiries, use the in-app support chat or visit the project's public repository.
 
 ---
 
-*These terms exist to be clear about what BoBounty is and isn't. It's a protocol, not a service. It's code, not a company. Use it if it's useful to you. Don't use it if it's not.*
+**By using BoBounty, you confirm that you have read, understood, and agreed to these Terms of Service in their entirety.**

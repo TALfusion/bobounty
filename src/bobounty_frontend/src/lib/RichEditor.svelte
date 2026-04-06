@@ -68,7 +68,7 @@
     { icon: "1.", label: "Numbered", action: () => insertLine("1. ") },
     { icon: "<>", label: "Code", action: () => insert("`", "`") },
     { icon: "```", label: "Code block", action: () => insert("```\n", "\n```") },
-    { icon: "🔗", label: "Link", action: () => insert("[", "](https://)") },
+    { icon: "↗", label: "Link", action: () => insert("[", "](https://)") },
   ];
 </script>
 

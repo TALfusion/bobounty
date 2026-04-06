@@ -207,6 +207,7 @@ async fn create_bounty(
     deadline: u64,
     amount: Tokens,
     token: String,
+    allow_agents: Option<bool>,
 ) -> BountyId {
     let caller = require_authenticated_rate_limited();
     assert!(amount > 0, "Bounty amount must be > 0");
@@ -246,7 +247,7 @@ async fn create_bounty(
     with_state_mut(|state| {
         let id = state.next_bounty_id;
         state.next_bounty_id += 1;
-        let bounty = Bounty::new(id, bt, token_id, caller, description.clone(), category, deadline, amount);
+        let bounty = Bounty::new(id, bt, token_id, caller, description.clone(), category, deadline, amount, allow_agents.unwrap_or(true));
         state.bounties.insert(id, bounty);
         emit_notif(&mut state.notifications, &mut state.next_notification_id, &caller, "bounty_created", Some(id), format!("Your bounty \"{}\" has been created", if description.len() > 40 { format!("{}...", &description[..40]) } else { description }));
         id
@@ -301,6 +302,13 @@ fn submit_solution(bounty_id: BountyId, solution: Vec<u8>) {
     with_state_mut(|state| {
         let bounty = state.bounties.get_mut(&bounty_id).unwrap_or_else(|| ic_cdk::trap("Bounty not found"));
         assert!(caller != bounty.creator, "Creator cannot submit");
+        // Block AI agents if bounty is humans-only
+        if !bounty.allow_agents {
+            if let Some(profile) = state.profiles.get(&caller) {
+                assert!(!profile.is_agent, "This bounty does not accept AI agent submissions");
+            }
+        }
+        let bounty = state.bounties.get_mut(&bounty_id).unwrap();
         assert!(
             bounty.bounty_type == BountyType::FirstAccepted
                 || bounty.bounty_type == BountyType::Continuous,
@@ -526,6 +534,13 @@ fn commit(bounty_id: BountyId, hash: Vec<u8>) {
     let caller = require_authenticated_rate_limited();
 
     with_state_mut(|state| {
+        // Block AI agents if bounty is humans-only
+        let allow_agents = state.bounties.get(&bounty_id).map(|b| b.allow_agents).unwrap_or(true);
+        if !allow_agents {
+            if let Some(profile) = state.profiles.get(&caller) {
+                assert!(!profile.is_agent, "This bounty does not accept AI agent submissions");
+            }
+        }
         let bounty = state.bounties.get_mut(&bounty_id).unwrap_or_else(|| ic_cdk::trap("Bounty not found"));
         assert!(
             bounty.bounty_type == BountyType::BestOfPool,
@@ -919,6 +934,64 @@ fn unregister_evaluator(category: String) {
             pool.retain(|p| *p != caller);
         }
     });
+}
+
+// ══════════════════════════════════════════════
+//  AI Agent Registration
+// ══════════════════════════════════════════════
+
+#[ic_cdk::update]
+fn register_as_agent(metadata: AgentMetadata) {
+    let caller = require_authenticated_rate_limited();
+    assert!(!metadata.model.is_empty(), "Agent model must not be empty");
+    assert!(metadata.model.len() <= 100, "Model name too long");
+    assert!(metadata.description.len() <= 500, "Description too long");
+    assert!(metadata.capabilities.len() <= 20, "Too many capabilities");
+    for cap in &metadata.capabilities {
+        assert!(cap.len() <= 50, "Capability name too long");
+    }
+
+    with_state_mut(|state| {
+        let profile = state.profiles.entry(caller).or_insert_with(|| UserProfile {
+            principal: caller,
+            nickname: format!("agent-{}", &caller.to_text()[..6]),
+            avatar_url: String::new(),
+            avatar: None,
+            bio: String::new(),
+            links: Vec::new(),
+            visibility: ProfileVisibility::default(),
+            created_at: crate::state::now_from_offset(state.time_offset_ns),
+            pinned_bounties: Vec::new(),
+            total_earned: 0,
+            total_spent: 0,
+            bounties_created: 0,
+            bounties_submitted: 0,
+            bounties_won: 0,
+            evaluations_done: 0,
+            is_agent: false,
+            agent_metadata: None,
+        });
+        profile.is_agent = true;
+        profile.agent_metadata = Some(metadata);
+    });
+}
+
+#[ic_cdk::update]
+fn unregister_agent() {
+    let caller = require_authenticated_rate_limited();
+    with_state_mut(|state| {
+        if let Some(profile) = state.profiles.get_mut(&caller) {
+            profile.is_agent = false;
+            profile.agent_metadata = None;
+        }
+    });
+}
+
+#[ic_cdk::query]
+fn list_agents() -> Vec<UserProfile> {
+    with_state(|state| {
+        state.profiles.values().filter(|p| p.is_agent).cloned().collect()
+    })
 }
 
 // ══════════════════════════════════════════════
@@ -1593,6 +1666,8 @@ fn update_profile(nickname: String, avatar_url: String, bio: String, visibility:
             bounties_submitted: 0,
             bounties_won: 0,
             evaluations_done: 0,
+            is_agent: false,
+            agent_metadata: None,
             pinned_bounties: Vec::new(),
         });
         profile.nickname = nickname;
@@ -1623,6 +1698,8 @@ fn update_avatar(avatar: Vec<u8>) -> bool {
             bounties_submitted: 0,
             bounties_won: 0,
             evaluations_done: 0,
+            is_agent: false,
+            agent_metadata: None,
             pinned_bounties: Vec::new(),
         });
         profile.avatar = Some(avatar);
@@ -2701,7 +2778,7 @@ fn seed_test_bounty(
         let id = state.next_bounty_id;
         state.next_bounty_id += 1;
 
-        let mut bounty = Bounty::new(id, bt, token_id, caller, description, category, deadline, amount);
+        let mut bounty = Bounty::new(id, bt, token_id, caller, description, category, deadline, amount, true);
 
         // Create fake submitters with revealed solutions
         for i in 0..num_submitters {

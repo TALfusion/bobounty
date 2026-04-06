@@ -752,7 +752,7 @@
           </div>
 
           <div class="fee-net">
-            <span class="fee-net-icon">💡</span>
+            <span class="fee-net-icon">i</span>
             <span>{calcBounties} bounties × ${(calcVolume / calcBounties).toFixed(0)} avg × {feePct}% fee = <strong class="green">${calcMonthlyNet.toLocaleString(undefined, {maximumFractionDigits: 0})}/mo</strong></span>
           </div>
         </div>

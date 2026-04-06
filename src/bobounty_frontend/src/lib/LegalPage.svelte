@@ -131,177 +131,212 @@
   {:else if type === "how-it-works"}
     <div class="legal-content how-it-works">
       <h1>How BoBounty Works</h1>
-      <p class="legal-meta">A guide to bounties, bonds, evaluation, and the Bayesian Truth Serum</p>
+      <p class="legal-meta">Complete guide to the decentralized bounty protocol with on-chain dispute resolution</p>
 
-      <h2>The Big Picture</h2>
-      <p>BoBounty is a decentralized bounty platform. Someone posts a task with a reward, others submit solutions, and the best work gets paid. No middlemen, no trust required — everything runs on smart contracts.</p>
-      <p>The tricky part is: <strong>who decides which solution is best?</strong> That's where the BTS mechanism comes in. But first, the basics.</p>
+      <h2>What is BoBounty?</h2>
+      <p>BoBounty is a fully on-chain bounty platform on the Internet Computer. Creators post tasks with rewards in ICP. Hunters submit solutions. If there's a dispute about who deserves the reward, independent judges settle it using a game-theory mechanism called Bayesian Truth Serum (BTS) — no central authority needed.</p>
 
-      <h2>1. Bounty Types</h2>
+      <h2>1. Three Bounty Types</h2>
       <div class="card-grid">
         <div class="info-card">
           <div class="info-card-icon" style="--c: var(--cyan)">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
           </div>
           <h3>Best of Pool</h3>
-          <p>Everyone submits before the deadline. After reveal, the creator proposes scores. Best solution wins the bounty.</p>
+          <p>Sealed-bid competition. Hunters commit a hash of their solution before the deadline (so no one can copy). After the deadline, everyone reveals. The creator scores all submissions and proposes a payout split.</p>
         </div>
         <div class="info-card">
           <div class="info-card-icon" style="--c: var(--green)">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
           </div>
           <h3>First Accepted</h3>
-          <p>The creator reviews submissions as they come in. First solution that's accepted wins. Bounty closes immediately.</p>
+          <p>Open queue. Hunters submit directly. The creator reviews each submission and accepts or rejects it with a reason. First accepted solution takes the full reward.</p>
         </div>
         <div class="info-card">
           <div class="info-card-icon" style="--c: var(--orange)">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>
           </div>
           <h3>Continuous</h3>
-          <p>An open pool (like bug bounties). The creator pays per valid submission from the pool. No deadline, runs until the funds are exhausted.</p>
+          <p>Replenishable pool, like a bug bounty program. The creator pays per valid submission from the pool. No deadline — runs until funds are exhausted. Multiple hunters can earn.</p>
         </div>
       </div>
 
-      <h2>2. The Bounty Lifecycle</h2>
+      <h2>2. Lifecycle of a Bounty</h2>
       <div class="lifecycle">
         <div class="lc-step">
           <span class="lc-num">1</span>
           <div>
             <strong>Create</strong>
-            <p>Creator posts a bounty, deposits the reward + a proposer bond (8%).</p>
+            <p>Creator deposits the reward + an 8% proposer bond (guarantees honest evaluation). Picks a category (Development/Solidity, Development/Rust, Security/Bug Hunting, or community-created ones).</p>
           </div>
         </div>
         <div class="lc-step">
           <span class="lc-num">2</span>
           <div>
-            <strong>Commit</strong>
-            <p>Hunters submit a hash of their solution (commit). This prevents copying.</p>
+            <strong>Submit / Commit</strong>
+            <p>Hunters submit solutions. For Best of Pool: submit a SHA-256 hash first (commit), then reveal after the deadline. For First Accepted / Continuous: submit directly.</p>
           </div>
         </div>
         <div class="lc-step">
           <span class="lc-num">3</span>
           <div>
-            <strong>Reveal</strong>
-            <p>After the deadline, hunters reveal their actual solution. The hash must match their commit.</p>
+            <strong>Evaluate</strong>
+            <p>The creator scores each submission (0-100) and proposes a payout distribution. The total distribution must not exceed the bounty amount.</p>
           </div>
         </div>
         <div class="lc-step">
           <span class="lc-num">4</span>
           <div>
-            <strong>Propose Evaluation</strong>
-            <p>The bounty creator scores each submission (0-100) and proposes a reward distribution.</p>
+            <strong>Challenge Window (24 hours)</strong>
+            <p>Any submitter can challenge the creator's evaluation by depositing a 10% bond. If nobody challenges within 24 hours, the proposed evaluation is finalized and payouts are distributed.</p>
           </div>
         </div>
         <div class="lc-step">
           <span class="lc-num">5</span>
           <div>
-            <strong>Challenge Window (24h)</strong>
-            <p>Any submitter can challenge the creator's evaluation if they think it's unfair. If no one challenges, the proposed evaluation is finalized.</p>
+            <strong>Judge Selection (if challenged)</strong>
+            <p>The system randomly selects judges from a pool of registered evaluators using a VRF (Verifiable Random Function). Each judge deposits a 5% bond and has 4 hours to accept the invitation. Minimum 3 judges needed (target 5).</p>
           </div>
         </div>
         <div class="lc-step">
           <span class="lc-num">6</span>
           <div>
-            <strong>BTS Evaluation</strong>
-            <p>If challenged, independent evaluators are invited to score submissions using the Bayesian Truth Serum. Their consensus determines the final scores.</p>
+            <strong>BTS Evaluation (2 hours)</strong>
+            <p>Each judge independently scores every submission (0-100) and provides a prediction of what other judges will score. They can't see each other's scores. The Bayesian Truth Serum algorithm computes final scores that are resistant to manipulation.</p>
           </div>
         </div>
         <div class="lc-step">
           <span class="lc-num">7</span>
           <div>
             <strong>Settlement</strong>
-            <p>Funds are distributed based on final scores. Bonds are returned or redistributed.</p>
+            <p>Payouts distributed based on final scores. The losing party (creator or challenger) forfeits their bond. Judges get their bonds back + rewards. Reputation updated.</p>
           </div>
         </div>
       </div>
 
-      <h2>3. What Are Bonds?</h2>
-      <p>Bonds are deposits that keep everyone honest. They're like a security deposit — you get it back if you behave, you lose it if you don't.</p>
+      <h2>3. Bond System</h2>
+      <p>Every participant has skin in the game. Bonds align incentives — honest behavior is always the most profitable strategy.</p>
 
       <div class="bond-table">
         <div class="bond-row header">
-          <span>Bond</span><span>Who pays</span><span>Amount</span><span>When returned</span>
+          <span>Bond</span><span>Who</span><span>Amount</span><span>What happens</span>
         </div>
         <div class="bond-row">
-          <span><strong>Proposer Bond</strong></span>
-          <span>Bounty creator</span>
-          <span>8% of bounty</span>
-          <span>If their evaluation is accepted or close to BTS consensus</span>
+          <span><strong>Proposer</strong></span>
+          <span>Creator</span>
+          <span>8%</span>
+          <span>Returned if evaluation is fair (MAD ≤ 5). Forfeited to challenger if dishonest.</span>
         </div>
         <div class="bond-row">
-          <span><strong>Challenger Bond</strong></span>
-          <span>Submitter who challenges</span>
-          <span>10% of bounty</span>
-          <span>If BTS consensus differs significantly from the creator's proposal</span>
+          <span><strong>Challenger</strong></span>
+          <span>Submitter</span>
+          <span>10%</span>
+          <span>Returned if challenge is justified (MAD > 5). Forfeited to creator if unjustified.</span>
         </div>
         <div class="bond-row">
-          <span><strong>Evaluator Bond</strong></span>
-          <span>Each BTS evaluator</span>
-          <span>5% of bounty</span>
-          <span>After submitting their evaluation report</span>
+          <span><strong>Evaluator</strong></span>
+          <span>Judge</span>
+          <span>5%</span>
+          <span>Always returned after submitting a report. Plus a share of the losing party's bond.</span>
         </div>
       </div>
 
-      <p>If the creator proposes fair scores, nobody challenges, and everyone saves time and bond fees. The challenge mechanism only kicks in when someone thinks the evaluation is dishonest.</p>
+      <p><strong>MAD</strong> = Mean Absolute Deviation between the creator's proposed scores and the BTS final scores. If MAD ≤ 5, the creator was fair. If MAD > 5, the challenger was right to dispute.</p>
 
-      <h2>4. What is BTS (Bayesian Truth Serum)?</h2>
-      <p>BTS is a mechanism for getting honest answers from people, even when there's no way to verify the truth. Here's how it works in BoBounty:</p>
+      <h2>4. Bayesian Truth Serum (BTS)</h2>
+      <p>The core innovation. BTS mathematically incentivizes honest scoring, even when there's no "correct answer" to verify against.</p>
 
-      <ol>
-        <li><strong>Random evaluators are selected</strong> — the system uses a verifiable random function (VRF) to pick evaluators from a pool of registered ones, weighted by reputation.</li>
-        <li><strong>Each evaluator scores independently</strong> — they review the submissions and assign scores (0-100) without seeing other evaluators' scores.</li>
-        <li><strong>Each evaluator predicts the group</strong> — besides their own score, they predict what they think the average score will be. This is the key insight of BTS.</li>
-        <li><strong>Honest scorers are rewarded</strong> — the math behind BTS proves that your best strategy is to score honestly. Trying to game the system (scoring strategically to manipulate outcomes) actually hurts your score.</li>
-      </ol>
-
-      <p>The result: a consensus score that's remarkably resistant to manipulation, without needing a central judge.</p>
-
-      <h2>5. Evaluator Reputation</h2>
-      <p>Evaluators build reputation over time in specific categories. Higher reputation means:</p>
+      <h3>How judges score</h3>
+      <p>Each judge provides two things for every submission:</p>
       <ul>
-        <li>Higher chance of being selected for evaluations</li>
-        <li>More weight in the BTS scoring</li>
-        <li>Better earnings from evaluation fees</li>
-      </ul>
-      <p>Reputation decays if you're inactive (2% per 30 days) and grows when you participate honestly. It's tracked per category — being a great Security evaluator doesn't make you a Design expert.</p>
-
-      <h2>6. Where Does the Money Go?</h2>
-      <p>When a bounty is settled, the reward pool is distributed based on final scores. If a challenge happened:</p>
-      <ul>
-        <li><strong>Creator was honest</strong> — proposer bond returned, challenger loses their bond (redistributed to evaluators)</li>
-        <li><strong>Creator was dishonest</strong> — proposer bond forfeited (redistributed to submitters), challenger bond returned</li>
-        <li><strong>Evaluators</strong> — get their bond back + a share of the losing party's forfeited bond</li>
+        <li><strong>A score</strong> (0-100) — their honest assessment of the submission quality</li>
+        <li><strong>A prediction</strong> — what they think other judges will score (a confidence-weighted probability distribution)</li>
       </ul>
 
-      <h2>7. Getting Started</h2>
+      <h3>How BTS computes results</h3>
+      <p>For each judge, BTS calculates:</p>
+      <ul>
+        <li><strong>Prediction Score</strong> — how well their prediction matched the actual consensus. Judges who accurately predicted what others would score get higher scores.</li>
+        <li><strong>Information Score</strong> — how much unique, differentiated information their score contributed. This rewards confident, honest scoring over playing it safe.</li>
+      </ul>
+      <p>The final submission score is a weighted average where each judge's weight = their reputation × their BTS score. Judges with negative BTS scores (inaccurate predictions, manipulative behavior) get zero weight — they don't influence the result.</p>
+
+      <h3>Why it works</h3>
+      <p>The mathematical proof behind BTS shows that <strong>honest reporting is always the dominant strategy</strong>. Trying to manipulate your score or predictions to benefit a specific submitter actually decreases your BTS score, reduces your weight, and costs you reputation. The more judges participate, the harder it becomes to game.</p>
+
+      <h2>5. Judge Reputation</h2>
+      <p>Every judge has a reputation score per category, starting at 0.8 (range: 0.0 to 3.0).</p>
+      <ul>
+        <li><strong>Good evaluations</strong> — reputation increases based on BTS performance</li>
+        <li><strong>Bad evaluations</strong> — reputation decreases</li>
+        <li><strong>Inactivity</strong> — decays by 2% every 30 days</li>
+        <li><strong>Higher reputation</strong> — more likely to be selected, more weight in scoring, more earnings</li>
+      </ul>
+      <p>Reputation is tracked per category. Being an excellent Solidity judge doesn't make you a Bug Hunting expert.</p>
+
+      <h2>6. Categories</h2>
+      <p>BoBounty launches with two built-in categories:</p>
+      <ul>
+        <li><strong>Development</strong> — Smart Contracts (Solidity), Smart Contracts (Rust)</li>
+        <li><strong>Security</strong> — Bug Hunting</li>
+      </ul>
+      <p>Judges can create custom categories. Once a custom category has 10+ registered judges, it becomes available for bounty creators. This means the community decides which expertise areas are supported.</p>
+
+      <h2>7. Platform Fees</h2>
+      <p>BoBounty charges an 8% platform fee on bounty payouts. 50% of this fee goes to the person who referred the paying user (if any), for 3 months after signup. The rest supports protocol development.</p>
+
+      <h2>8. Referral Program</h2>
+      <p>Every user can create a custom promo code (e.g., DOMINIC) and share their referral link. When someone signs up using your code:</p>
+      <ul>
+        <li>You earn <strong>50% of platform fees</strong> from their activity</li>
+        <li>Earnings last <strong>3 months</strong> per referral</li>
+        <li>Track your referrals and earnings in My Space → Invite & Earn</li>
+      </ul>
+
+      <h2>9. Getting Started</h2>
       <div class="card-grid">
         <div class="info-card">
           <h3>As a Hunter</h3>
           <ol>
-            <li>Browse open bounties</li>
+            <li>Create an account (nickname + avatar)</li>
+            <li>Browse open bounties by category</li>
             <li>Submit your solution</li>
-            <li>Get paid if your work is the best</li>
+            <li>If rejected — you'll see the reason and can resubmit</li>
+            <li>If accepted — wait 24h challenge window, then get paid</li>
           </ol>
         </div>
         <div class="info-card">
           <h3>As a Creator</h3>
           <ol>
-            <li>Post a bounty with a reward</li>
-            <li>Review submissions</li>
-            <li>Propose fair scores</li>
+            <li>Top up your wallet with ICP</li>
+            <li>Create a bounty — pick type, category, write docs, set reward</li>
+            <li>Review and score submissions</li>
+            <li>If nobody challenges — done. If challenged — BTS handles it</li>
           </ol>
         </div>
         <div class="info-card">
-          <h3>As an Evaluator</h3>
+          <h3>As a Judge</h3>
           <ol>
-            <li>Register in your expert categories</li>
-            <li>Get selected for disputed bounties</li>
-            <li>Score honestly, earn reputation + fees</li>
+            <li>Go to My Space → Judge Dashboard</li>
+            <li>Register in categories you're expert in</li>
+            <li>When a bounty is disputed, you may be randomly selected</li>
+            <li>Accept the invitation (deposit 5% bond)</li>
+            <li>Score submissions honestly using the evaluation UI</li>
+            <li>Earn reputation + share of losing party's bond</li>
           </ol>
         </div>
       </div>
 
-      <p class="legal-closing"><em>BoBounty replaces trust with math. The bond system ensures everyone has skin in the game, and BTS ensures honest evaluation wins. No judges, no appeals — just aligned incentives.</em></p>
+      <h2>10. What's On-Chain</h2>
+      <p>Everything runs on Internet Computer (ICP) canisters — smart contracts that can serve web content directly. No external servers, no databases, no intermediaries.</p>
+      <ul>
+        <li><strong>Backend canister</strong> — all bounty logic, BTS algorithm, reputation, bonds, payouts</li>
+        <li><strong>Frontend canister</strong> — the UI you're looking at right now, served directly from the blockchain</li>
+        <li><strong>ICP Ledger</strong> — token transfers (ICP)</li>
+      </ul>
+      <p>Your funds are controlled by smart contract logic, not by any person or company. The code is the law.</p>
+
+      <p class="legal-closing"><em>BoBounty replaces trust with math. Bonds ensure everyone has skin in the game. BTS ensures honest evaluation wins. No central judges, no appeals courts — just aligned incentives on an unstoppable blockchain.</em></p>
     </div>
 
   {:else}

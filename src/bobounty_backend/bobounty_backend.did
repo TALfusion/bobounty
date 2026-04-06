@@ -54,6 +54,7 @@ type Bounty = record {
     phase : BountyPhase;
     created_at : nat64;
     total_paid : Tokens;
+    allow_agents : bool;
     commitments : vec record { principal; Commitment };
     proposed_eval : opt ProposedEvaluation;
     challenger : opt principal;
@@ -82,6 +83,14 @@ type SocialLink = record {
     url : text;
 };
 
+type AgentMetadata = record {
+    model : text;
+    capabilities : vec text;
+    owner : opt principal;
+    description : text;
+    website : text;
+};
+
 type UserProfile = record {
     "principal" : principal;
     nickname : text;
@@ -98,6 +107,8 @@ type UserProfile = record {
     bounties_submitted : nat64;
     bounties_won : nat64;
     evaluations_done : nat64;
+    is_agent : bool;
+    agent_metadata : opt AgentMetadata;
 };
 
 type PortfolioEntry = record {
@@ -199,7 +210,7 @@ type PaginatedSummaries = record {
 };
 
 service : {
-    create_bounty : (text, text, text, nat64, Tokens, text) -> (BountyId);
+    create_bounty : (text, text, text, nat64, Tokens, text, opt bool) -> (BountyId);
     submit_solution : (BountyId, blob) -> ();
     commit : (BountyId, blob) -> ();
     reveal : (BountyId, blob, blob) -> ();
@@ -214,6 +225,9 @@ service : {
     cancel_bounty : (BountyId) -> ();
     register_as_evaluator : (text) -> ();
     unregister_evaluator : (text) -> ();
+    register_as_agent : (record { model: text; capabilities: vec text; owner: opt principal; description: text; website: text }) -> ();
+    unregister_agent : () -> ();
+    list_agents : () -> (vec UserProfile) query;
     accept_evaluation : (BountyId) -> ();
     set_bounty_image : (BountyId, blob) -> (bool);
     get_bounty_image : (BountyId) -> (blob) query;

@@ -61,46 +61,35 @@
     return `${days}d ago`;
   }
 
-  function kindIcon(kind) {
+  function kindColor(kind) {
     switch (kind) {
       case 'submission_received':
       case 'commitment_received':
       case 'solution_revealed':
-        return '📥';
+      case 'evaluation_submitted':
+      case 'evaluation_proposed':
+        return 'var(--gold)';
       case 'submission_accepted':
       case 'payment_proposed':
-        return '✅';
+      case 'bounty_finalized':
+      case 'evaluator_bond_returned':
+      case 'payout_sent':
+        return 'var(--green)';
       case 'submission_rejected':
-        return '❌';
+      case 'bounty_cancelled':
+      case 'quorum_failed':
+        return 'var(--red)';
       case 'challenge_initiated':
       case 'challenge_confirmed':
       case 'challenge_window_opened':
-        return '⚔️';
+        return '#a855f7';
       case 'evaluator_invited':
       case 'evaluator_accepted':
-        return '🔍';
       case 'bts_started':
       case 'bts_settled':
-        return '⚖️';
-      case 'payout_sent':
-        return '💰';
-      case 'bounty_created':
-        return '🆕';
-      case 'bounty_finalized':
-        return '🏁';
-      case 'bounty_cancelled':
-        return '🚫';
-      case 'evaluation_proposed':
-      case 'evaluation_submitted':
-        return '📝';
-      case 'evaluator_bond_returned':
-        return '🔓';
-      case 'quorum_failed':
-        return '⚠️';
-      case 'suggestion_resolved':
-        return '💡';
+        return '#3b82f6';
       default:
-        return '🔔';
+        return 'var(--text-secondary)';
     }
   }
 </script>
@@ -135,7 +124,7 @@
               class:unread={!n.read}
               onclick={() => handleNotifClick(n)}
             >
-              <span class="notif-icon">{kindIcon(n.kind)}</span>
+              <span class="notif-icon" style="background: {kindColor(n.kind)}"></span>
               <div class="notif-body">
                 <span class="notif-msg">{n.message}</span>
                 <span class="notif-time">{timeAgo(n.createdAt)}</span>
@@ -272,9 +261,11 @@
   }
 
   .notif-icon {
-    font-size: 16px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
     flex-shrink: 0;
-    margin-top: 1px;
+    margin-top: 7px;
   }
 
   .notif-body {

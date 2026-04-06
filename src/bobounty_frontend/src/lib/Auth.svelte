@@ -1,6 +1,6 @@
 <script>
   import { get } from 'svelte/store';
-  import { isAuthenticated, actor, login, loginWithGoogle, loginWithMnemonic, generateMnemonic, validateMnemonic, logout, needsPasswordSetup, setSessionPassword, saveEncryptedMnemonic } from '$lib/auth.js';
+  import { isAuthenticated, actor, login, loginWithGoogle, loginWithMnemonic, generateMnemonic, validateMnemonic, logout, needsPasswordSetup, setSessionPassword, saveEncryptedMnemonic, isPasswordSet, authMethod, pendingRegistration } from '$lib/auth.js';
   import { toastSuccess } from '$lib/toast.svelte.js';
   import CropModal from '$lib/CropModal.svelte';
 
@@ -37,24 +37,24 @@
 
   let animKey = $state(0);
 
+  // Stash registration data BEFORE login/identity creation, so that when
+  // the actor.subscribe in +page.svelte fires ensureProfile(), the data is
+  // already available — preventing the race that creates an auto-nick first.
+  function stashRegistrationIfNeeded() {
+    if (mode === 'register' && regNickname.trim()) {
+      pendingRegistration.set({
+        nickname: regNickname.trim(),
+        bio: regBio.trim(),
+        avatarBytes: regAvatarBytes ? [...regAvatarBytes] : null,
+        promoCode: regPromoCode.trim() || null,
+      });
+    }
+  }
+
   // Called after successful login/register auth
   async function onAuthSuccess() {
-    if (mode === 'register' && regNickname.trim()) {
-      try {
-        const a = get(actor);
-        if (a) {
-          await a.update_profile(regNickname.trim(), '', regBio.trim(), {
-            show_total_earned: true, show_total_spent: true, show_submitted: true,
-            show_won: true, show_win_rate: true, show_created: true, show_bounty_history: true
-          });
-          if (regAvatarBytes) await a.update_avatar([...regAvatarBytes]);
-          if (regPromoCode.trim()) {
-            try { await a.set_referrer_by_code(regPromoCode.trim()); } catch {}
-          }
-        }
-      } catch (e) { console.error('Profile creation:', e); }
-      // Check if password step needed (mnemonic only)
-      if (get(needsPasswordSetup)) { regStep = 4; return; }
+    if (mode === 'register' && get(authMethod) === 'mnemonic') {
+      regStep = 4; return;
     }
     if (onauthenticated) onauthenticated();
   }
@@ -118,9 +118,15 @@
     if (pwdInput !== pwdConfirm) { pwdError = 'Passwords do not match'; return; }
     pwdSaving = true;
     await setSessionPassword(pwdInput);
-    const pending = localStorage.getItem('bobounty_pending_mnemonic');
-    if (pending) { await saveEncryptedMnemonic(pending, pwdInput); localStorage.removeItem('bobounty_pending_mnemonic'); }
+    const pending = sessionStorage.getItem('bobounty_pending_mnemonic') || localStorage.getItem('bobounty_pending_mnemonic');
+    if (pending) {
+      await saveEncryptedMnemonic(pending, pwdInput);
+      sessionStorage.removeItem('bobounty_pending_mnemonic');
+      localStorage.removeItem('bobounty_pending_mnemonic');
+    }
     pwdInput = ''; pwdConfirm = ''; pwdSaving = false;
+    // Mark step done so form doesn't show again even if navigation fails
+    regStep = 99;
     if (onauthenticated) onauthenticated();
   }
 
@@ -139,9 +145,10 @@
     mnemonicLoading = false;
   }
 
-  function copyMnemonic() {
-    navigator.clipboard.writeText(mnemonicGenerated);
-    toastSuccess('Copied!');
+  async function copyMnemonic() {
+    const { copyToClipboard } = await import('$lib/utils.js');
+    const ok = await copyToClipboard(mnemonicGenerated);
+    if (ok) toastSuccess('Copied!');
   }
 
   function proceedToVerify() {
@@ -158,7 +165,7 @@
     }
     mnemonicLoading = true;
     try {
-      localStorage.setItem('bobounty_pending_mnemonic', mnemonicGenerated);
+      stashRegistrationIfNeeded();
       await loginWithMnemonic(mnemonicGenerated);
       await onAuthSuccess();
     }
@@ -173,20 +180,20 @@
     if (!valid) { error = 'Invalid mnemonic (must be 12 valid BIP39 words).'; return; }
     error = '';
     mnemonicLoading = true;
-    try { await loginWithMnemonic(phrase); await onAuthSuccess(); }
+    try { stashRegistrationIfNeeded(); await loginWithMnemonic(phrase); await onAuthSuccess(); }
     catch (e) { error = 'Authentication failed.'; }
     mnemonicLoading = false;
   }
 
   async function handleII() {
     iiLoading = true; error = '';
-    try { await login(); await onAuthSuccess(); } catch (e) { error = 'Internet Identity authentication failed.'; }
+    try { stashRegistrationIfNeeded(); await login(); await onAuthSuccess(); } catch (e) { error = 'Internet Identity authentication failed.'; }
     iiLoading = false;
   }
 
   async function handleGoogle() {
     googleLoading = true; error = '';
-    try { await loginWithGoogle(); await onAuthSuccess(); } catch (e) { error = 'Google authentication failed.'; }
+    try { stashRegistrationIfNeeded(); await loginWithGoogle(); await onAuthSuccess(); } catch (e) { error = 'Google authentication failed.'; }
     googleLoading = false;
   }
 
@@ -217,7 +224,7 @@
             {#if error}<div class="error-msg">{error}</div>{/if}
             <div class="field"><label>Nickname</label><input type="text" bind:value={regNickname} maxlength="50" placeholder="Your nickname" onkeydown={(e) => { if (e.key === 'Enter') goToAvatar(); }} /></div>
             <div class="field"><label>Bio (optional)</label><textarea class="mnemonic-textarea" bind:value={regBio} maxlength="200" placeholder="Short bio..." rows="2" style="font-family:inherit;"></textarea></div>
-            <div class="field"><label>Promo code (optional)</label><input type="text" bind:value={regPromoCode} maxlength="20" placeholder="e.g. VLADIMIR" /></div>
+            <div class="field"><label>Promo code (optional)</label><input type="text" bind:value={regPromoCode} maxlength="20" placeholder="e.g. DOMINIC" /></div>
             <button class="method-btn ii-btn" onclick={goToAvatar} disabled={!regNickname.trim()}>Continue</button>
             <div class="toggle-mode"><span>Already have an account?</span><button class="link-btn" onclick={() => switchMode('login')}>Sign in</button></div>
 

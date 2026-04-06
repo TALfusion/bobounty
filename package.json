@@ -14,5 +14,8 @@
   "type": "module",
   "workspaces": [
     "src/bobounty_frontend"
-  ]
+  ],
+  "dependencies": {
+    "puppeteer": "^24.40.0"
+  }
 }

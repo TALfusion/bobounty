@@ -59,16 +59,16 @@
   }
 
   function getLinkIcon(url) {
-    if (url.includes('github.com')) return '🐙';
-    if (url.includes('figma.com')) return '🎨';
-    if (url.includes('notion.so') || url.includes('notion.site')) return '📝';
-    if (url.includes('docs.google')) return '📄';
-    if (url.includes('drive.google')) return '📁';
+    if (url.includes('github.com')) return 'GH';
+    if (url.includes('figma.com')) return 'FG';
+    if (url.includes('notion.so') || url.includes('notion.site')) return 'NT';
+    if (url.includes('docs.google')) return 'GD';
+    if (url.includes('drive.google')) return 'GD';
     if (url.includes('youtube.com') || url.includes('youtu.be')) return '▶️';
-    if (url.includes('twitter.com') || url.includes('x.com')) return '🐦';
-    if (url.includes('discord')) return '💬';
-    if (url.includes('telegram')) return '✈️';
-    return '🔗';
+    if (url.includes('twitter.com') || url.includes('x.com')) return 'X';
+    if (url.includes('discord')) return 'DC';
+    if (url.includes('telegram')) return 'TG';
+    return '#';
   }
 
   const slashCommands = [
@@ -77,8 +77,8 @@
     { label: "Heading 3", desc: "Small section heading", icon: "H3", action: (e) => e.chain().focus().toggleHeading({ level: 3 }).run() },
     { label: "Bullet List", desc: "Unordered list", icon: "•", action: (e) => e.chain().focus().toggleBulletList().run() },
     { label: "Numbered List", desc: "Ordered list", icon: "1.", action: (e) => e.chain().focus().toggleOrderedList().run() },
-    { label: "Task List", desc: "Checklist with checkboxes", icon: "☑", action: (e) => e.chain().focus().toggleTaskList().run() },
-    { label: "Quote", desc: "Blockquote for callouts", icon: "❝", action: (e) => e.chain().focus().toggleBlockquote().run() },
+    { label: "Task List", desc: "Checklist with checkboxes", icon: "[ ]", action: (e) => e.chain().focus().toggleTaskList().run() },
+    { label: "Quote", desc: "Blockquote for callouts", icon: "\"", action: (e) => e.chain().focus().toggleBlockquote().run() },
     { label: "Code Block", desc: "Code snippet", icon: "⌨", action: (e) => e.chain().focus().toggleCodeBlock().run() },
     { label: "Divider", desc: "Horizontal line", icon: "—", action: (e) => e.chain().focus().setHorizontalRule().run() },
   ];
@@ -269,7 +269,7 @@
   function selectFiles(e) { if (e.target.files) handleFiles(e.target.files); e.target.value = ''; }
   function removeAttachment(idx) { attachments = attachments.filter((_, i) => i !== idx); }
   function formatSize(b) { return b < 1024 ? b + ' B' : b < 1048576 ? (b/1024).toFixed(1) + ' KB' : (b/1048576).toFixed(1) + ' MB'; }
-  function getFileIcon(t) { return t?.startsWith('image/') ? '🖼️' : t?.includes('pdf') ? '📄' : t?.includes('zip') ? '📦' : '📎'; }
+  function getFileIcon(t) { return t?.startsWith('image/') ? 'IMG' : t?.includes('pdf') ? 'PDF' : t?.includes('zip') ? 'ZIP' : 'FILE'; }
 </script>
 
 <div class="docs-step">
@@ -291,19 +291,19 @@
         <p class="empty-text">Start from a template or just start typing</p>
         <div class="template-cards">
           <button class="tcard" onclick={() => applyTemplate('task')}>
-            <span class="tcard-icon">📋</span>
+            <svg class="tcard-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 12l2 2 4-4"/></svg>
             <span class="tcard-label">Task</span>
           </button>
           <button class="tcard" onclick={() => applyTemplate('bug')}>
-            <span class="tcard-icon">🐛</span>
+            <svg class="tcard-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="6" width="8" height="14" rx="4"/><path d="M19 7l-3 2M5 7l3 2M19 13h-3M5 13h3M19 19l-3-2M5 19l3-2M12 2v4"/></svg>
             <span class="tcard-label">Bug Bounty</span>
           </button>
           <button class="tcard" onclick={() => applyTemplate('research')}>
-            <span class="tcard-icon">🔬</span>
+            <svg class="tcard-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
             <span class="tcard-label">Research</span>
           </button>
           <button class="tcard" onclick={() => applyTemplate('design')}>
-            <span class="tcard-icon">🎨</span>
+            <svg class="tcard-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r="0.5" fill="currentColor"/><circle cx="17.5" cy="10.5" r="0.5" fill="currentColor"/><circle cx="8.5" cy="7.5" r="0.5" fill="currentColor"/><circle cx="6.5" cy="12.5" r="0.5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c3.31 0 6-2.69 6-6 0-5.52-4.5-10-10-10z"/></svg>
             <span class="tcard-label">Design</span>
           </button>
         </div>
@@ -322,7 +322,7 @@
           <button class="bb ul" class:on={bIsUnderline} aria-label="Underline" onmousedown={(e) => { e.preventDefault(); bubbleAction(() => editor.chain().focus().toggleUnderline().run()); }}>U</button>
           <button class="bb" class:on={bIsCode} aria-label="Code" onmousedown={(e) => { e.preventDefault(); bubbleAction(() => editor.chain().focus().toggleCode().run()); }}>&lt;&gt;</button>
           <span class="bb-sep"></span>
-          <button class="bb" class:on={bIsLink} aria-label="Link" onmousedown={(e) => { e.preventDefault(); setLink(); }}>🔗</button>
+          <button class="bb" class:on={bIsLink} aria-label="Link" onmousedown={(e) => { e.preventDefault(); setLink(); }}>↗</button>
         </div>
       {/if}
 

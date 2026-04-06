@@ -2,6 +2,37 @@ import { Principal } from '@icp-sdk/core/principal';
 import { writable, derived, get } from 'svelte/store';
 import { TOKENS } from './tokens.js';
 
+// Copy text to clipboard with fallback for non-secure contexts.
+// Returns true on success, false on failure.
+export async function copyToClipboard(text) {
+  if (typeof text !== 'string') text = String(text ?? '');
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {}
+  // Fallback: hidden textarea + execCommand
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '0';
+    ta.style.left = '0';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 // ── Fiat Currency Preference ──
 
 export const FIAT_CURRENCIES = {

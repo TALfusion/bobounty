@@ -1,9 +1,9 @@
 <script>
   import CropModal from '$lib/CropModal.svelte';
   import { authMethod, getEncryptedMnemonic, verifySessionPassword, setSessionPassword, saveEncryptedMnemonic, logout } from '$lib/auth.js';
-  import { shortPrincipal, formatICP, principalToString, toPrincipal, fiatCurrency, FIAT_CURRENCIES, relativeTime, parseError } from '$lib/utils.js';
+  import { shortPrincipal, formatICP, principalToString, toPrincipal, fiatCurrency, FIAT_CURRENCIES, relativeTime, parseError, copyToClipboard } from '$lib/utils.js';
   import { TOKENS, parseTokenId, formatTokenAmount } from '$lib/tokens.js';
-  import { toastSuccess } from '$lib/toast.svelte.js';
+  import { toastSuccess, toastError } from '$lib/toast.svelte.js';
   import { isTelegramSubscribed, getTelegramSubscribeLink } from '$lib/notifications.js';
   import { onDestroy } from 'svelte';
 
@@ -58,10 +58,10 @@
     refLoading = false;
   }
 
-  function copyRefLink() {
-    navigator.clipboard.writeText(inviteLink);
-    refCopied = true;
-    setTimeout(() => refCopied = false, 2000);
+  async function copyRefLink() {
+    const ok = await copyToClipboard(inviteLink);
+    if (ok) { refCopied = true; setTimeout(() => refCopied = false, 2000); }
+    else toastError('Copy failed');
   }
 
   async function checkTgSubscription() {
@@ -101,22 +101,16 @@
   });
 
   // Achievements
-  const ACHIEVEMENTS = [
-    { id: "first_bounty", name: "First Steps", desc: "Created your first bounty", icon: "🚀", check: (p) => Number(p.bounties_created) >= 1 },
-    { id: "first_win", name: "Victor", desc: "Won your first bounty", icon: "🏆", check: (p) => Number(p.bounties_won) >= 1 },
-    { id: "5_wins", name: "Streak Hunter", desc: "Won 5 bounties", icon: "🔥", check: (p) => Number(p.bounties_won) >= 5 },
-    { id: "10_submissions", name: "Prolific", desc: "Submitted to 10 bounties", icon: "⚡", check: (p) => Number(p.bounties_submitted) >= 10 },
-    { id: "50_win_rate", name: "Sharpshooter", desc: "50%+ win rate (min 5)", icon: "🎯", check: (p) => Number(p.bounties_submitted) >= 5 && Number(p.bounties_won) / Number(p.bounties_submitted) >= 0.5 },
-    { id: "creator_10", name: "Patron", desc: "Created 10 bounties", icon: "💎", check: (p) => Number(p.bounties_created) >= 10 },
-    { id: "evaluator_5", name: "Judge", desc: "Completed 5 evaluations", icon: "⚖️", check: (p) => Number(p.evaluations_done) >= 5 },
-    { id: "multi_cat", name: "Renaissance", desc: "Won in 3+ categories", icon: "🌟", check: (p, port) => new Set(port.filter(e => e.role === "won").map(e => e.category)).size >= 3 },
-    { id: "high_rep", name: "Trusted", desc: "2.0+ reputation", icon: "🛡️", check: (p, port, rep) => rep.some(([_, m]) => m >= 2.0) },
-    { id: "big_spender", name: "Big Spender", desc: "Spent 100+ ICP", icon: "💰", check: (p) => Number(p.total_spent) >= 10_000_000_000 },
-  ];
-
-  let earnedBadges = $derived(() => {
+  // Skills derived from portfolio categories + reputation
+  let skills = $derived(() => {
     if (!profile) return [];
-    return ACHIEVEMENTS.filter(a => a.check(profile, portfolio, reputation));
+    const catSet = new Set();
+    portfolio.forEach(e => catSet.add(e.category));
+    reputation.forEach(([c]) => catSet.add(c));
+    return [...catSet].map(c => {
+      const rep = reputation.find(([cat]) => cat === c);
+      return { name: c, reputation: rep ? rep[1] : null };
+    });
   });
 
   async function loadPortfolio() {
@@ -360,9 +354,9 @@
   }
   function handleCropCancel() { if (cropSrc) URL.revokeObjectURL(cropSrc); cropSrc = ''; }
 
-  function copyPrincipal() {
-    navigator.clipboard.writeText(principalToString(principal));
-    toastSuccess('Copied!');
+  async function copyPrincipal() {
+    const ok = await copyToClipboard(principalToString(principal));
+    if (ok) toastSuccess('Copied!'); else toastError('Copy failed');
   }
 
   let level = $derived(profile ? getLevel(profile) : { name: "Newcomer", color: "var(--text-dim)" });
@@ -416,9 +410,9 @@
     } catch { seedError = "Decryption failed"; }
     seedLoading = false;
   }
-  function copySeed() {
-    navigator.clipboard.writeText(seedPhrase);
-    toastSuccess('Seed phrase copied!');
+  async function copySeed() {
+    const ok = await copyToClipboard(seedPhrase);
+    if (ok) toastSuccess('Seed phrase copied!'); else toastError('Copy failed');
   }
   function resetSeedState() {
     seedPassword = ""; seedPhrase = ""; seedError = ""; seedRevealed = false; seedCopied = false;
@@ -544,24 +538,6 @@
         </div>
       </div>
 
-      <!-- Achievements -->
-      {#if earnedBadges().length > 0 || isOwn}
-        <div class="badges-section">
-          <h3 class="section-title">Achievements</h3>
-          <div class="badges-row">
-            {#each ACHIEVEMENTS as badge}
-              {@const earned = earnedBadges().some(b => b.id === badge.id)}
-              {#if earned || isOwn}
-                <div class="badge-item" class:earned class:locked={!earned} title={badge.desc}>
-                  <span class="badge-icon">{earned ? badge.icon : "?"}</span>
-                  <span class="badge-name">{earned ? badge.name : "???"}</span>
-                </div>
-              {/if}
-            {/each}
-          </div>
-        </div>
-      {/if}
-
       <!-- Featured / Pinned Work -->
       {#if pinnedEntries().length > 0}
         <div class="featured-section">
@@ -622,7 +598,7 @@
         </div>
       {/if}
 
-      <!-- Role Tabs (hide if only hunter) -->
+      <!-- Role Tabs -->
       {#if roles.length > 1}
         <div class="role-tabs">
           {#each roles as role}
@@ -640,7 +616,6 @@
       {/if}
 
       {#if roles.length > 0}
-
         <div class="role-content">
           {#if activeRole === "hunter"}
             <div class="role-stats">
@@ -679,11 +654,6 @@
                 {#if isOwn}<span class="card-vis" class:hidden={!profile.visibility.show_created}>{profile.visibility.show_created ? "Visible" : "Hidden"}</span>{/if}
                 <span class="rs-value">{Number(profile.bounties_created)}</span>
                 <span class="rs-label">Created</span>
-              </div>
-              <div class="rs-card">
-                {#if isOwn}<span class="card-vis" class:hidden={!profile.visibility.show_submitted}>{profile.visibility.show_submitted ? "Visible" : "Hidden"}</span>{/if}
-                <span class="rs-value">{Number(profile.bounties_submitted)}</span>
-                <span class="rs-label">Submissions Received</span>
               </div>
             </div>
 
@@ -1405,20 +1375,30 @@
   .sub-mini-time { font-size: 11px; color: var(--text-muted); display: block; margin-top: 4px; }
 
   /* ── Achievements ── */
-  .badges-section { margin-bottom: 20px; }
-  .badges-row { display: flex; gap: 8px; overflow-x: auto; padding: 4px 0; }
-  .badge-item {
-    display: flex; flex-direction: column; align-items: center; gap: 4px;
-    min-width: 72px; padding: 10px 8px; border-radius: 12px;
-    background: var(--bg-input); border: 1px solid var(--border);
-    transition: all 0.15s;
+  /* ── Skills ── */
+  .skills-section { margin-bottom: 20px; }
+  .skills-row { display: flex; flex-wrap: wrap; gap: 6px; }
+  .skill-tag {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 6px 14px; border-radius: 8px;
+    background: rgba(232,185,49,0.04); border: 1px solid rgba(232,185,49,0.1);
+    font-size: 0.82rem; color: var(--text-dim); text-transform: capitalize;
   }
-  .badge-item.earned { border-color: rgba(232,185,49,0.3); background: rgba(232,185,49,0.06); }
-  .badge-item.locked { opacity: 0.35; filter: grayscale(1); }
-  .badge-icon { font-size: 20px; }
-  .badge-name { font-size: 10px; font-weight: 600; color: var(--text-dim); text-align: center; white-space: nowrap; }
-  .badge-item.earned .badge-name { color: var(--accent); }
+  .skill-rep { font-size: 0.72rem; font-weight: 700; }
 
+  /* ── Resume Stats ── */
+  .resume-stats {
+    display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 24px;
+  }
+  .resume-stat {
+    flex: 1; min-width: 100px;
+    background: var(--bg-card); border: 1px solid var(--border);
+    border-radius: 12px; padding: 16px;
+    text-align: center;
+  }
+  .resume-stat-val { font-size: 1.2rem; font-weight: 700; display: block; }
+  .resume-stat-val small { font-size: 0.7rem; font-weight: 500; color: var(--text-muted); }
+  .resume-stat-label { font-size: 0.68rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; margin-top: 4px; display: block; }
   /* ── Featured Work ── */
   .featured-section { margin-bottom: 20px; }
   .featured-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }

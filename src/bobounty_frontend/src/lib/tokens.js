@@ -78,6 +78,7 @@ export function formatTokenAmount(raw, tokenId) {
     return num.toFixed(Math.min(token.decimals, 4));
   }
   // For high-decimal tokens like ckETH (18 decimals), show up to 6 significant digits
+  if (num === 0) return '0.000000';
   if (num < 0.0001) return num.toExponential(2);
   return num.toFixed(6);
 }

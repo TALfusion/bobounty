@@ -1,7 +1,8 @@
 <script>
   import "../index.scss";
   import { backend } from "$lib/canisters";
-  import { initAuth, isAuthenticated, isUnlocked, hasSavedSession, needsPasswordSetup, setSessionPassword, saveEncryptedMnemonic, actor, principal as authPrincipal, logout, verifySessionPassword, isPasswordSet, reauthenticate, authMethod as authMethodStore } from "$lib/auth.js";
+  import { initAuth, isAuthenticated, isUnlocked, hasSavedSession, needsPasswordSetup, setSessionPassword, saveEncryptedMnemonic, actor, principal as authPrincipal, logout, verifySessionPassword, isPasswordSet, reauthenticate, authMethod as authMethodStore, pendingRegistration } from "$lib/auth.js";
+  import { get } from "svelte/store";
   import { tokenPrices, tokenPriceChanges, fetchTokenPrices, tokenAmountToFiat, toPrincipal } from "$lib/utils.js";
   import { balance, balanceLoading, refreshBalance, formatBalance } from "$lib/wallet.js";
   import Toast from "$lib/Toast.svelte";
@@ -17,7 +18,6 @@
   import EvaluatorDashboard from "$lib/EvaluatorDashboard.svelte";
   import Footer from "$lib/Footer.svelte";
   import LegalPage from "$lib/LegalPage.svelte";
-  import DevPanel from "$lib/DevPanel.svelte";
   import ChatWidget from "$lib/ChatWidget.svelte";
   import Dashboard from "$lib/Dashboard.svelte";
 
@@ -146,9 +146,10 @@
   authMethodStore.subscribe(v => { currentAuthMethod = v; });
   actor.subscribe(v => {
     authedBackend = v;
-    // Set referrer on first auth if ref was captured from URL
-    // (For login flow — registration handles this in Auth.svelte)
     if (v) {
+      // Ensure profile exists
+      ensureProfile(v);
+      // Set referrer
       const savedRef = localStorage.getItem('bobounty_referrer');
       if (savedRef) {
         const looksLikePrincipal = savedRef.includes('-') && savedRef.length > 20;
@@ -171,23 +172,50 @@
   // Use authenticated actor when available, fallback to anonymous
   let activeBackend = $derived(authedBackend || backend);
 
+  let pendingNavigateAfterAuth = false;
+
   function onAuth() {
-    checkProfileExists();
+    pendingNavigateAfterAuth = true;
+    // Profile will be created/loaded by the actor subscription below
   }
 
-  async function checkProfileExists() {
-    if (!authedBackend) return;
+  async function ensureProfile(be) {
+    if (!be) return;
     try {
-      const res = await authedBackend.get_my_profile();
+      const res = await be.get_my_profile();
       if (res.length > 0 && res[0].nickname) {
         currentNickname = res[0].nickname;
         needsProfileSetup = false;
       } else {
-        needsProfileSetup = true;
+        // Profile doesn't exist. Use registration data if available, else auto-generate.
+        const reg = get(pendingRegistration);
+        const pid = currentPrincipal?.toText?.() || currentPrincipal?.toString?.() || '';
+        const autoNick = pid ? pid.slice(0, 5) + '...' + pid.slice(-3) : 'user';
+        const nickname = (reg && reg.nickname) ? reg.nickname : autoNick;
+        const bio = (reg && reg.bio) ? reg.bio : '';
+        await be.update_profile(
+          nickname, '', bio,
+          { show_total_earned: true, show_total_spent: true, show_submitted: true, show_won: true, show_win_rate: true, show_created: true, show_bounty_history: true }
+        );
+        if (reg && reg.avatarBytes) {
+          try { await be.update_avatar(reg.avatarBytes); } catch (e) { console.error('avatar:', e); }
+        }
+        if (reg && reg.promoCode) {
+          try { await be.set_referrer_by_code(reg.promoCode); } catch {}
+        }
+        currentNickname = nickname;
+        needsProfileSetup = false;
+        pendingRegistration.set(null);
       }
-    } catch {
-      needsProfileSetup = true;
+    } catch (e) {
+      console.error('ensureProfile failed:', e);
+      needsProfileSetup = false;
     }
+    if (pendingNavigateAfterAuth) {
+      pendingNavigateAfterAuth = false;
+      navigateTo('dashboard');
+    }
+    if (navigate && view === 'auth') goBack();
   }
 
   async function doLogout() {
@@ -203,9 +231,10 @@
     refreshBalance('ICP', authedBackend);
   }
 
-  function copyDeposit() {
-    navigator.clipboard.writeText(depositAddr);
-    toastSuccess('Copied!');
+  async function copyDeposit() {
+    const { copyToClipboard } = await import('$lib/utils.js');
+    const ok = await copyToClipboard(depositAddr);
+    if (ok) toastSuccess('Copied!'); else toastError('Copy failed');
   }
 
   let withdrawing = $state(false);
@@ -280,11 +309,9 @@
     return () => clearInterval(interval);
   });
 
-  // Check profile on auth change
+  // Reset on logout
   $effect(() => {
-    if (loggedIn && authedBackend) {
-      checkProfileExists();
-    } else {
+    if (!loggedIn) {
       currentNickname = null;
       needsProfileSetup = false;
     }
@@ -313,9 +340,7 @@
     }
     pwdInput = ""; pwdConfirm = "";
     pwdSaving = false;
-    if (needsProfileSetup) {
-      finishSetup();
-    } else if (view === "auth") {
+    if (view === "auth") {
       navigateTo("dashboard");
     }
   }
@@ -360,19 +385,22 @@
   }
 
   let loadingBounties = false;
-  async function loadBounties() {
+  async function loadBounties(silent = false) {
     if (loadingBounties) return;
     loadingBounties = true;
-    loading = true;
+    if (!silent) loading = true;
     try {
       const actor = authedBackend || backend;
       const result = await actor.list_bounties();
-      bounties = result.map(([id, b]) => ({ ...b, id }));
+      const next = result.map(([id, b]) => ({ ...b, id }));
+      // Only update if data actually changed (skip re-render to avoid flicker)
+      const sig = (arr) => arr.map(b => `${b.id}:${Object.keys(b.phase || {})[0] || ''}:${b.amount}`).join('|');
+      if (sig(next) !== sig(bounties)) bounties = next;
     } catch (e) {
       console.error("Failed to load bounties:", e);
-      bounties = [];
+      if (!silent) bounties = [];
     } finally {
-      loading = false;
+      if (!silent) loading = false;
       loadingBounties = false;
     }
   }
@@ -486,8 +514,8 @@
   $effect(() => {
     if (view !== 'list') return;
     const interval = setInterval(() => {
-      if (!document.hidden) loadBounties();
-    }, 15_000);
+      if (!document.hidden) loadBounties(true);
+    }, 30_000);
     return () => clearInterval(interval);
   });
 </script>
@@ -500,7 +528,7 @@
     <div class="topbar-left">
       <button class="logo" onclick={() => { if (view !== 'auth') goBack(); }}>
         <img class="logo-icon" src="/logo.png" alt="" />
-        <span>BoBounty</span>
+        <span>BoBounty</span><span class="demo-badge">DEMO</span>
       </button>
       {#if price != null}
         <div class="icp-ticker">
@@ -548,7 +576,7 @@
     {#key view}
     <div class="view-transition">
     {#if view === "dashboard"}
-      <Dashboard backend={activeBackend} principal={currentPrincipal} {isEvaluator} nickname={currentNickname} onback={() => goBack()} onnavigate={(v, id) => { if (v === 'detail' && id != null) { loadBountyById(Number(id)); } else { navigateTo(v); } }} />
+      <Dashboard backend={activeBackend} principal={currentPrincipal} {isEvaluator} nickname={currentNickname} onback={() => goBack()} onnavigate={(v, id) => { if (v === 'detail' && id != null) { loadBountyById(Number(id)); } else { navigateTo(v); } }} onprofileupdate={(nick) => { if (nick) currentNickname = nick; }} />
     {:else if view === "evaluator"}
       <EvaluatorLanding backend={activeBackend} principal={currentPrincipal} onback={() => { checkEvaluatorStatus(); goBack(); }} ongotodashboard={() => { checkEvaluatorStatus(); navigateTo("eval-dashboard"); }} />
     {:else if view === "eval-dashboard"}
@@ -702,7 +730,6 @@
     <Footer onnavigate={(v) => { navigateTo(v); }} />
   {/if}
 
-  <DevPanel backend={activeBackend} onrefresh={() => loadBounties()} />
   <ChatWidget principal={currentPrincipal} nickname={currentNickname} />
 
   <!-- Mobile bottom tab bar (hidden on desktop via CSS) -->
@@ -816,7 +843,7 @@
   </div>
 {/if}
 
-{#if showPwdSetup && loggedIn && view !== "auth"}
+{#if false}
   <div class="pwd-overlay">
     <div class="pwd-modal">
       <h2>Set Session Password</h2>
@@ -931,6 +958,18 @@
     height: 34px;
     border-radius: 8px;
     object-fit: contain;
+  }
+  .demo-badge {
+    font-size: 0.55rem;
+    font-weight: 800;
+    color: #ef4444;
+    background: rgba(239,68,68,0.12);
+    border: 1px solid rgba(239,68,68,0.25);
+    padding: 1px 6px;
+    border-radius: 4px;
+    letter-spacing: 0.08em;
+    margin-left: 6px;
+    vertical-align: middle;
   }
 
   /* ── Topbar pills ── */

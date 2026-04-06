@@ -85,8 +85,12 @@
   .mtab.active svg { opacity: 1; }
 
   /* Push content up so bottom bar doesn't overlap */
-  .content { padding-bottom: 70px !important; }
-  .footer-inner { padding-bottom: 70px !important; }
+  .content { padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px)) !important; }
+  .footer-inner { padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px)) !important; }
+  /* Ensure individual page containers also clear the bottom bar */
+  .landing, .dashboard, .profile-page, .admin-panel, .create-bounty, .legal-page, .detail, .auth-page {
+    padding-bottom: calc(90px + env(safe-area-inset-bottom, 0px)) !important;
+  }
 
   /* Move chat bubble above tab bar */
   .chat-widget { bottom: 70px !important; }
@@ -126,19 +130,26 @@
    BROWSE — sidebar → chips
    ════════════════════════════════════════════ */
 @media (max-width: 768px) {
-  .browse-layout { flex-direction: column !important; gap: 0 !important; }
+  .browse-layout { flex-direction: column !important; gap: 0 !important; min-width: 0; max-width: 100vw; overflow-x: hidden; }
 
   .sidebar-filters {
-    width: 100% !important; position: relative !important; top: auto !important;
-    flex-direction: row !important; flex-wrap: wrap; gap: 6px !important;
+    width: 100% !important; max-width: 100vw !important; min-width: 0 !important;
+    position: relative !important; top: auto !important;
+    flex-direction: column !important; gap: 6px !important;
     padding: 8px 0 !important; background: transparent !important;
     border: none !important; border-radius: 0 !important; margin-bottom: 6px;
     box-shadow: none !important;
+    overflow: hidden;
   }
-  .sf-section { margin-bottom: 0 !important; display: contents; }
+  .sf-section { margin-bottom: 0 !important; width: 100%; min-width: 0; max-width: 100%; }
   .sf-label { display: none !important; }
-  .sf-input { width: 100% !important; padding: 10px 14px !important; border-radius: 999px !important; order: -1; }
-  .sf-chips { display: flex !important; flex-wrap: nowrap !important; overflow-x: auto; gap: 4px !important; scrollbar-width: none; padding-bottom: 2px; }
+  .sf-input { width: 100% !important; padding: 10px 14px !important; border-radius: 999px !important; box-sizing: border-box; }
+  .sf-chips {
+    display: flex !important; flex-wrap: nowrap !important;
+    overflow-x: auto !important; -webkit-overflow-scrolling: touch;
+    gap: 4px !important; scrollbar-width: none; padding-bottom: 2px;
+    width: 100% !important; max-width: 100% !important; min-width: 0;
+  }
   .sf-chips::-webkit-scrollbar { display: none; }
   .sf-chip { white-space: nowrap; flex-shrink: 0; padding: 6px 12px !important; font-size: 0.72rem !important; }
   .sf-range, .sf-select, .sf-dash, .reset-btn { display: none !important; }
@@ -597,6 +608,51 @@
     .footer, .chat-panel, .topup-modal { padding-bottom: env(safe-area-inset-bottom) !important; }
     .wizard-overlay .wizard, .submit-overlay .submit-modal,
     .modal-overlay .modal { padding-bottom: env(safe-area-inset-bottom) !important; }
+  }
+}
+
+/* ════════════════════════════════════════════
+   REFERRAL / PROMO CODE
+   ════════════════════════════════════════════ */
+@media (max-width: 768px) {
+  .promo-display {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 10px !important;
+  }
+  .promo-code-big {
+    text-align: center !important;
+    word-break: break-all !important;
+    font-size: 1.2rem !important;
+    padding: 10px 8px !important;
+    background: rgba(232,185,49,0.06) !important;
+    border-radius: 8px !important;
+  }
+  .promo-create-row {
+    flex-direction: column !important;
+    gap: 8px !important;
+  }
+  .promo-create-row .btn-accent { width: 100% !important; }
+  .ref-link-row {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+  }
+  .ref-link {
+    font-size: 0.7rem !important;
+    word-break: break-all !important;
+    text-align: center !important;
+  }
+  .ref-link-row .btn-accent { width: 100% !important; }
+  .stat-row.sm {
+    grid-template-columns: 1fr !important;
+    gap: 8px !important;
+  }
+  .stat-row.sm .s-card { padding: 12px !important; }
+  .ref-user-row {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 4px !important;
   }
 }
 

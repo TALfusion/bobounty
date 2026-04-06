@@ -17,6 +17,11 @@ export const needsPasswordSetup = writable(false);
 export const isUnlocked = writable(false); // true only after password verified
 export const hasSavedSession = writable(false); // true if there's a saved identity to unlock
 
+// Pending registration data — set by Auth.svelte before identity is created,
+// consumed by +page.svelte ensureProfile() once the actor is ready.
+// This prevents a race between ensureProfile (auto-create) and Auth.svelte (real data).
+export const pendingRegistration = writable(null); // { nickname, bio, avatarBytes, promoCode } | null
+
 const buildingOrTesting = building || process.env.NODE_ENV === 'test';
 
 let iiUrl;

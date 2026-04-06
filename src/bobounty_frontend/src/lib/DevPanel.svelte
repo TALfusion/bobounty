@@ -82,7 +82,7 @@
   async function doRegEval() {
     try {
       await backend.register_as_evaluator(regCategory);
-      show(`Evaluator ✓ "${regCategory}"`);
+      show(`Evaluator registered: "${regCategory}"`);
     } catch (e) { show(`${e.message || e}`.slice(0, 60)); }
   }
 
@@ -114,7 +114,7 @@
       <!-- Test Mode Toggle -->
       <div class="panel-section">
         <button class="mode-btn" class:active={testMode} onclick={toggleTestMode}>
-          {testMode ? "🟢 Test Mode ON" : "⚪ Test Mode OFF"}
+          {testMode ? "● Test Mode ON" : "○ Test Mode OFF"}
         </button>
       </div>
 
@@ -153,7 +153,7 @@
         <div class="reg-row">
           <input type="number" bind:value={faucetAmount} placeholder="ICP" min="0.01" step="0.1" />
           <button class="action-btn sm faucet" onclick={doFaucet} disabled={faucetLoading || !testMode}>
-            {faucetLoading ? '...' : '💰 Faucet'}
+            {faucetLoading ? '...' : 'Faucet'}
           </button>
         </div>
       </div>

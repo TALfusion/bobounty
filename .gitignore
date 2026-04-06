@@ -23,3 +23,15 @@ dist/
 
 # environment variables
 .env
+
+# test scripts
+crash-test*.py
+crash-test*.mjs
+full-test*.py
+mega-test.py
+test-bts-cycle.*
+seed-judges.sh
+
+# vite timestamps
+**/vite.config.js.timestamp-*
+

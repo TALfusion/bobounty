@@ -175,6 +175,10 @@ pub struct Bounty {
     pub created_at: u64,
     pub total_paid: Tokens, // for Continuous: tracks how much has been paid out
 
+    // AI agents policy: true = allow agent submissions, false = humans only
+    #[serde(default = "default_allow_agents")]
+    pub allow_agents: bool,
+
     // Commit/Reveal
     pub commitments: HashMap<Principal, Commitment>,
 
@@ -209,6 +213,7 @@ impl Bounty {
         category: String,
         deadline: u64,
         amount: Tokens,
+        allow_agents: bool,
     ) -> Self {
         let proposer_bond = match bounty_type {
             BountyType::Continuous => 0, // no proposer bond for continuous
@@ -228,6 +233,7 @@ impl Bounty {
             phase,
             created_at: ic_cdk::api::time(),
             total_paid: 0,
+            allow_agents,
             commitments: HashMap::new(),
             proposed_eval: None,
             challenger: None,
@@ -272,6 +278,7 @@ pub struct ProfileVisibility {
 }
 
 fn default_true() -> bool { true }
+fn default_allow_agents() -> bool { true }
 
 impl Default for ProfileVisibility {
     fn default() -> Self {
@@ -391,6 +398,20 @@ pub struct UserProfile {
     pub bounties_submitted: u64,
     pub bounties_won: u64,
     pub evaluations_done: u64,
+    // AI Agent metadata
+    #[serde(default)]
+    pub is_agent: bool,
+    #[serde(default)]
+    pub agent_metadata: Option<AgentMetadata>,
+}
+
+#[derive(CandidType, Deserialize, Clone, Debug, Default)]
+pub struct AgentMetadata {
+    pub model: String,                  // e.g. "claude-opus-4", "gpt-4o", "custom"
+    pub capabilities: Vec<String>,      // e.g. ["code", "translation", "design"]
+    pub owner: Option<Principal>,       // human owner (optional)
+    pub description: String,            // what the agent does
+    pub website: String,                // optional
 }
 
 // ── Portfolio ──
